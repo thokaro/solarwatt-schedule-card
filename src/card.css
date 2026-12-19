@@ -123,10 +123,9 @@ select option { background:var(--card-background-color,light-dark(white,#1d2022)
 input[type=time] { padding-inline:6px }
 .panel { background:var(--sw-tint); border:1px solid color-mix(in srgb,var(--sw-blue) 22%,transparent); padding:14px; border-radius:14px; margin-top:12px }
 .targets { margin:8px 0; gap:6px }
-.targets label { position:relative; display:flex; flex-direction:row; align-items:center; gap:6px; min-height:40px; padding:0 16px; color:inherit; border:1px solid var(--sw-border); border-radius:999px; background:var(--ha-card-background,var(--card-background-color,light-dark(white,#1d2022))); cursor:pointer; user-select:none }
+.targets label { position:relative; display:flex; flex-direction:row; align-items:center; justify-content:center; min-width:52px; min-height:40px; padding:0 16px; font-weight:500; color:inherit; border:1px solid var(--sw-border); border-radius:999px; background:var(--ha-card-background,var(--card-background-color,light-dark(white,#1d2022))); cursor:pointer; user-select:none }
 .targets label:hover { border-color:color-mix(in srgb,var(--sw-blue) 60%,var(--sw-border)) }
-.targets label:has(:checked) { border-color:var(--sw-blue); background:color-mix(in srgb,var(--sw-blue) 14%,transparent); color:var(--sw-blue); font-weight:600; padding-inline-start:12px }
-.targets label:has(:checked)::before { content:"✓"; font-weight:700 }
+.targets label:has(:checked) { border-color:var(--sw-blue); background:color-mix(in srgb,var(--sw-blue) 14%,transparent); color:var(--sw-blue) }
 .targets label:has(:focus-visible) { outline:2px solid var(--sw-blue); outline-offset:2px }
 .targets input { position:absolute; inset:0; width:100%; height:100%; min-height:0; margin:0; padding:0; border:0; opacity:0; cursor:pointer }
 #status { margin-bottom:12px; overflow-wrap:anywhere; font-size:13px }

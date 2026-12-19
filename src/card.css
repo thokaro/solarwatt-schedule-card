@@ -56,12 +56,11 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:2px soli
 .day { display:grid; grid-template-columns:44px 1fr; gap:8px; align-items:center; width:100%; text-align:left; border-color:transparent; min-height:38px; padding:0 10px; border-radius:10px; color:var(--sw-muted); font-variant-numeric:tabular-nums }
 .today>span:first-child::after { content:""; display:inline-block; width:5px; height:5px; margin-left:4px; border-radius:50%; background:var(--sw-blue); vertical-align:middle }
 .day:enabled:hover { background:color-mix(in srgb,currentColor 5%,transparent) }
-.day[aria-pressed=true] { background:var(--sw-tint); color:var(--sw-blue); font-weight:650; box-shadow:inset 3px 0 0 var(--sw-blue) }
-.day[aria-pressed=true]:enabled:hover { background:var(--sw-tint) }
+.day[aria-pressed=true] { background:color-mix(in srgb,var(--sw-blue) 12%,transparent); border-color:var(--sw-blue); color:var(--primary-text-color,light-dark(#202124,#eee)); font-weight:650 }
+.day[aria-pressed=true]:enabled:hover { background:color-mix(in srgb,var(--sw-blue) 12%,transparent) }
 .track { position:relative; height:22px; background:color-mix(in srgb,var(--primary-text-color,currentColor) 6%,transparent); border-radius:7px; overflow:hidden }
-.day[aria-pressed=true] .track { box-shadow:0 0 0 1px color-mix(in srgb,var(--sw-blue) 35%,transparent) }
 .track::after { content:""; position:absolute; inset:0; background:linear-gradient(to right,transparent calc(100% - 1px),color-mix(in srgb,var(--primary-text-color,currentColor) 12%,transparent) 0) 0 0/25% 100%; pointer-events:none }
-.bar { position:absolute; top:0; height:100%; border-radius:5px; box-shadow:inset 0 1px 0 #ffffff33,0 0 0 1px var(--ha-card-background,var(--card-background-color,light-dark(white,#1d2022))) }
+.bar { position:absolute; top:0; height:100%; box-shadow:inset 0 1px 0 #ffffff33,0 0 0 1px var(--ha-card-background,var(--card-background-color,light-dark(white,#1d2022))) }
 .charge { background:var(--sw-charge) }
 .hold { background:var(--sw-hold) }
 .axis { position:relative; height:16px; margin:6px 10px 0 62px; font-size:11px; font-variant-numeric:tabular-nums }

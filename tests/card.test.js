@@ -86,8 +86,8 @@ test("device and mode pickers reserve room for the arrow and follow the selected
   assert.ok(await page.locator("#picker").evaluate(el => el.scrollWidth <= el.clientWidth));
   const color = () => mode.evaluate(select => getComputedStyle(select.parentElement, "::before").backgroundColor);
   const before = await color();
-  await mode.focus();
-  await page.keyboard.press((await mode.inputValue()) === "BATTERY_CHARGE" ? "ArrowUp" : "ArrowDown");
+  // Customizable selects open their picker on arrow keys, so choose the other mode directly.
+  await mode.selectOption((await mode.inputValue()) === "BATTERY_CHARGE" ? "BATTERY_HOLD_CURRENT_SOC" : "BATTERY_CHARGE");
   assert.notEqual(await color(), before);
   assert.ok(await picker.isDisabled());
 });

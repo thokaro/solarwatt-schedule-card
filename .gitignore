@@ -1,0 +1,4 @@
+node_modules/
+.DS_Store
+dist/*
+!dist/solarwatt-schedule-card.js

@@ -1,0 +1,467 @@
+import { DAYS, CHARGE, HOLD, PROFILES, changes, discover, freeSlot, minutes, request, validate, verified } from "./schedule.js";
+import { createDemo } from "./demo.js";
+import de from "./translations/de.json";
+import en from "./translations/en.json";
+import css from "./card.css";
+
+const tag = "solarwatt-schedule-card";
+const messages = { de, en };
+const language = code => code?.split("-")[0] === "de" ? "de" : "en";
+
+class SolarwattScheduleCard extends HTMLElement {
+  static getStubConfig(hass) {
+    if (hass?.services?.solarwatt_schedule_demo) return { demo: "server" };
+    return hass?.services?.solarwatt_manager?.list_schedule_devices ? {} : { demo: true };
+  }
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.day = "monday";
+    this.generation = 0;
+    this.locale = language(navigator.language);
+  }
+
+  get t() { return messages[this.locale]; }
+  get modes() { return PROFILES[this.profile].modes; }
+  modeName(mode) {
+    if (mode === HOLD) return this.t.hold;
+    if (mode === CHARGE) return this.t.charge;
+    return this.profile === "wallbox" ? this.t.enableCharging : this.t.on;
+  }
+  get dirty() { return changes(this.base.days, this.draft); }
+  get locked() { return this.busy || !this.base?.editable; }
+  el(id) { return this.shadowRoot.getElementById(id); }
+  dayName(day, short = false) {
+    return new Intl.DateTimeFormat(this.locale, { weekday: short ? "short" : "long" })
+      .format(new Date(2024, 0, DAYS.indexOf(day) + 1)).replace(".", "");
+  }
+
+  setConfig(config) {
+    const demo = config.demo === true;
+    const server = config.demo === "server";
+    const device = typeof config.device_id === "string" && config.device_id.trim();
+    if (((demo || server) && config.device_id != null) || (config.device_id != null && !device) ||
+        (!server && config.demo != null && typeof config.demo !== "boolean")) throw new Error(this.t.config);
+    this.locale = language(config.language || this.ha?.language || navigator.language);
+    const profile = config.demo_device ?? "battery";
+    if (typeof profile !== "string" || !Object.hasOwn(PROFILES, profile) ||
+        (!demo && !server && config.demo_device != null)) throw new Error(this.t.config);
+    const key = demo || server ? (server ? "server/" : "demo/") + profile : device ? "device/" + device : "auto";
+    this.config = config;
+    if (this.key !== key) {
+      this.key = key;
+      this.generation++;
+      this.demo = demo ? createDemo() : null;
+      this.serverDemo = server;
+      this.scenario = "normal";
+      this.live = !demo && !server;
+      this.pinned = device || null;
+      this.inventory = this.live || (server && this.ha?.services?.solarwatt_schedule_demo?.list_schedule_devices) ? [] : null;
+      this.profile = profile;
+      this.device = demo || server ? PROFILES[profile].id : device;
+      this.base = this.remote = this.draft = null;
+      this.status = "loading";
+      this.busy = false;
+      this.day = "monday";
+      this.started = false;
+    }
+    this.render();
+    this.start();
+  }
+
+  set hass(value) {
+    this.ha = value;
+    if (!this.config) return;
+    const lang = language(this.config.language || value.language || navigator.language);
+    if (lang !== this.locale) {
+      this.locale = lang;
+      this.render();
+    }
+    this.start();
+  }
+
+  connectedCallback() { this.start(); }
+  getCardSize() { return Math.ceil(this.offsetHeight / 50) || 18; }
+  start() {
+    if (!this.isConnected || this.started || !this.config || !(this.demo || this.ha)) return;
+    this.started = true;
+    this.load();
+  }
+
+  async fetchSchedule(data) {
+    const provider = this.demo || this.ha;
+    return request(message => provider.callWS(message), this.device, data,
+      this.serverDemo ? this.scenario : null, this.profile);
+  }
+
+  apply(snapshot, status) {
+    this.base = snapshot;
+    this.draft = structuredClone(snapshot.days);
+    this.remote = null;
+    this.status = status;
+  }
+
+  selectDevice(profile, device) {
+    this.profile = profile;
+    this.device = device;
+    this.base = this.remote = this.draft = null;
+  }
+
+  async load(refreshDevices = true) {
+    if (this.busy) return;
+    const generation = this.generation;
+    this.busy = true;
+    this.status = "loading";
+    this.render();
+    try {
+      const listLive = this.live && (!this.pinned || this.ha.services?.solarwatt_manager?.list_schedule_devices);
+      const listDemo = this.serverDemo && this.ha.services?.solarwatt_schedule_demo?.list_schedule_devices;
+      if (refreshDevices && (listLive || listDemo)) {
+        const available = await discover(this.ha, this.live);
+        const devices = this.pinned ? available.filter(d => d.id === this.pinned) : available;
+        if (generation !== this.generation) return;
+        const selected = devices?.find(d => d.id === this.device && d.profile === this.profile);
+        if (!selected && (devices || this.inventory)) {
+          if (this.base && Object.keys(this.dirty).length) {
+            this.status = "deviceMissing";
+            return;
+          }
+          const next = devices?.find(d => d.profile === this.profile) || devices?.[0];
+          this.selectDevice(next?.profile ?? this.profile, next?.id ?? PROFILES[this.profile].id);
+        }
+        this.inventory = devices;
+        if (devices?.length === 0) {
+          this.status = "noDevices";
+          return;
+        }
+      }
+      const current = await this.fetchSchedule();
+      if (generation !== this.generation) return;
+      if (this.base && Object.keys(this.dirty).length) {
+        this.compare(current, "ready");
+      } else {
+        this.apply(current, "ready");
+      }
+    } catch (error) {
+      if (generation !== this.generation) return;
+      this.status = error.message === "invalid" ? "invalid" : "readError";
+      const services = this.ha?.services?.solarwatt_schedule_demo;
+      if (this.serverDemo && this.profile !== "battery" && services && !services.get_schedule) {
+        this.status = "updateDemo";
+      }
+    } finally {
+      if (generation === this.generation) {
+        this.busy = false;
+        this.render();
+      }
+    }
+  }
+
+  compare(current, unchanged = "unconfirmed") {
+    const changed = current.revision !== this.base.revision ||
+      current.editable !== this.base.editable || Object.keys(changes(this.base.days, current.days)).length;
+    this.remote = changed ? current : null;
+    this.status = changed ? "conflict" : unchanged;
+  }
+
+  async save() {
+    if (this.locked || this.remote || this.problem() || !Object.keys(this.dirty).length) return;
+    const generation = this.generation;
+    this.busy = true;
+    this.status = "saving";
+    this.render();
+    try {
+      const current = await this.fetchSchedule({ revision: this.base.revision, changes: this.dirty });
+      if (generation !== this.generation) return;
+      if (verified(current, this.draft)) {
+        this.apply(current, this.serverDemo ? "demoSaved" : this.demo ? "simulated" : "saved");
+      } else {
+        this.compare(current);
+      }
+    } catch {
+      // A transport error can follow a successful PUT. Check once, never repeat the write.
+      if (generation !== this.generation) return;
+      try {
+        const current = await this.fetchSchedule();
+        if (generation === this.generation) this.compare(current);
+      } catch {
+        if (generation === this.generation) this.status = "recheck";
+      }
+    } finally {
+      if (generation === this.generation) {
+        this.busy = false;
+        this.render();
+      }
+    }
+  }
+
+  problem() {
+    for (const day of DAYS) {
+      const issue = validate(this.draft[day], this.profile);
+      if (issue) return this.dayName(day) + " · " + this.t[issue];
+    }
+    return "";
+  }
+
+  describe(slots) {
+    return slots.map(slot => `${slot.start}–${slot.end} ${this.modeName(slot.mode)}`)
+      .join(", ") || this.t.idle;
+  }
+
+  render() {
+    const t = this.t;
+    this.shadowRoot.innerHTML = `<style>${css}</style><ha-card lang="${this.locale}">
+      <header class="row between"><div><h2>${t.title}</h2><small id="device"></small></div>
+        <button id="refresh">${t.refresh}</button></header>
+      <label id="picker" ${this.demo || this.serverDemo ? "" : "hidden"}>${this.inventory ? t.haDevice : t.device}
+        <select id="profile"></select>
+        <small id="switchHint" hidden>${t.switchHint}</small>
+      </label>
+      <main ${this.base ? "" : "hidden"}>
+        <h3>${t.week}</h3>
+        <div class="week" id="week"></div>
+        <div class="axis muted"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+        <div class="row legend muted">${this.modes.map(mode =>
+          `<span><i class="${mode === HOLD ? "hold" : "charge"}"></i>${this.modeName(mode)}</span>`).join("")}
+          <span><i class="idle"></i>${t.idle}</span></div>
+        <section>
+          <div class="row between"><h3>${this.dayName(this.day)}</h3>
+            <button id="copy" aria-expanded="false">${t.copy}</button></div>
+          <div id="copyPanel" class="panel" hidden>
+            <p>${t.copyHint}</p><div class="targets row"></div>
+            <div class="row"><button id="replace" disabled>${t.replace}</button>
+              <button id="cancelCopy">${t.cancel}</button></div>
+          </div>
+          <div id="slots"></div><p class="muted" id="midnight" hidden>${t.midnight}</p>
+          <button id="add">+ ${t.add}</button>
+        </section>
+      </main>
+      <footer>
+        <p id="status" role="status" aria-live="polite"></p>
+        <div class="row" id="actions" ${this.base ? "" : "hidden"}>
+          <button id="save" class="primary">${t.save}</button>
+          <button id="discard">${t.discard}</button>
+        </div>
+        <div id="diff" hidden class="panel"></div>
+        <div id="confirm" hidden class="panel"><p></p><div class="row">
+          <button id="yes" class="danger"></button><button id="no">${t.cancel}</button>
+        </div></div>
+      </footer>
+      <section id="testMode" ${this.serverDemo ? "" : "hidden"}>
+        <label>${t.scenario}<select id="demoScenario">
+          <option value="normal">${t.normal}</option>
+          <option value="conflict">${t.fakeConflict}</option>
+          <option value="unconfirmed">${t.fakeUnconfirmed}</option>
+        </select></label>
+      </section></ha-card>`;
+    const picker = this.el("profile");
+    if (this.inventory) {
+      const counts = new Map();
+      for (const { id, profile, name } of this.inventory) {
+        const device = this.ha.devices?.[id];
+        const label = device?.name_by_user || device?.name || name;
+        const title = label ? label + " · " + t[profile] : t[profile];
+        const count = (counts.get(title) || 0) + 1;
+        counts.set(title, count);
+        picker.add(new Option(count > 1 ? title + " (" + count + ")" : title, id));
+      }
+      picker.value = this.device;
+    } else {
+      for (const profile of Object.keys(PROFILES)) picker.add(new Option(t[profile], profile));
+      picker.value = this.profile;
+    }
+    picker.disabled = this.busy || !picker.length;
+    this.el("picker").hidden = !picker.length;
+    picker.onchange = () => {
+      const match = this.inventory?.find(d => d.id === picker.value);
+      if (this.inventory && !match) return;
+      this.selectDevice(match?.profile ?? picker.value, match?.id ?? PROFILES[picker.value].id);
+      this.generation++;
+      this.load(false);
+    };
+    this.el("demoScenario").value = this.scenario;
+    this.el("demoScenario").disabled = this.busy;
+    this.el("demoScenario").onchange = event => { this.scenario = event.target.value; };
+    this.el("device").textContent = this.live ? t.live : this.inventory ? t.localOnly :
+      this.serverDemo ? t.serverDemo : "SOLARWATT · " + t.demo;
+    this.el("refresh").disabled = this.busy || !(this.demo || this.ha);
+    this.el("refresh").onclick = () => this.load();
+    if (!this.base) {
+      this.el("status").textContent = t[this.status];
+      return;
+    }
+    this.renderSlots();
+    this.setupCopy();
+    this.el("add").onclick = () => {
+      const slots = this.draft[this.day];
+      const next = freeSlot(slots, this.profile);
+      if (next) {
+        slots.push(next);
+        this.render();
+        this.el("slots").lastElementChild.querySelector("input").focus();
+      }
+    };
+    this.el("save").onclick = () => {
+      const empty = DAYS.every(day => !this.draft[day].length);
+      if (this.live) {
+        const name = picker.selectedOptions[0]?.textContent || t[this.profile];
+        this.confirm((empty ? t.clearLive : t.saveLive) + " · " + name, t.send, () => this.save());
+      } else if (empty) {
+        this.confirm(t.clear, t.clearYes, () => this.save());
+      } else this.save();
+    };
+    this.el("discard").onclick = () => this.confirm(t.discardAsk,
+      this.remote ? t.applyRemote : t.discard, () => {
+        if (this.status === "deviceMissing") {
+          this.base = this.remote = this.draft = null;
+          this.load();
+          return;
+        }
+        this.apply(this.remote || this.base, "ready");
+        this.render();
+      });
+    this.update();
+  }
+
+  confirm(text, action, callback) {
+    const panel = this.el("confirm");
+    panel.hidden = false;
+    panel.querySelector("p").textContent = text;
+    this.el("yes").textContent = action;
+    this.el("yes").onclick = callback;
+    this.el("no").onclick = () => { panel.hidden = true; };
+    this.el("no").focus();
+  }
+
+  setupCopy() {
+    const panel = this.el("copyPanel");
+    const toggle = () => {
+      panel.hidden = !panel.hidden;
+      this.el("copy").setAttribute("aria-expanded", String(!panel.hidden));
+      this.el("confirm").hidden = true;
+    };
+    this.el("copy").onclick = this.el("cancelCopy").onclick = toggle;
+    const targets = new Set();
+    for (const day of DAYS.filter(day => day !== this.day)) {
+      const label = document.createElement("label");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.value = day;
+      check.onchange = () => {
+        if (check.checked) targets.add(day);
+        else targets.delete(day);
+        this.el("replace").disabled = !targets.size || !!validate(this.draft[this.day], this.profile);
+      };
+      label.append(check, this.dayName(day, true));
+      panel.querySelector(".targets").append(label);
+    }
+    this.el("replace").onclick = () => {
+      for (const target of targets) this.draft[target] = structuredClone(this.draft[this.day]);
+      this.render();
+    };
+  }
+
+  renderSlots() {
+    const slots = this.draft[this.day];
+    const t = this.t;
+    if (!slots.length) this.el("slots").innerHTML = `<p class="muted">${t.empty}</p>`;
+    for (const [i, slot] of slots.entries()) {
+      const row = document.createElement("div");
+      row.className = "slot";
+      row.innerHTML = `<label>${t.start}<input type="time"></label>
+        <label>${t.end}<input type="time"></label>
+        <label>${t.mode}<select>${this.modes.map(mode =>
+          `<option value="${mode}">${this.modeName(mode)}</option>`).join("")}</select></label>
+        <button aria-label="${t.remove} · ${i + 1}">${t.remove}</button>`;
+      for (const [j, key] of ["start", "end", "mode"].entries()) {
+        const input = row.querySelectorAll("input,select")[j];
+        input.value = slot[key] === "24:00" ? "00:00" : slot[key];
+        input.disabled = this.locked || (key === "mode" && this.modes.length === 1);
+        input.oninput = () => {
+          slot[key] = key === "end" && input.value === "00:00" ? "24:00" : input.value;
+          this.update();
+        };
+      }
+      const remove = row.querySelector("button");
+      remove.disabled = this.locked;
+      remove.onclick = () => { slots.splice(i, 1); this.render(); };
+      this.el("slots").append(row);
+    }
+  }
+
+  update() {
+    const t = this.t;
+    const dirty = this.dirty;
+    const edited = Object.keys(dirty).length > 0;
+    const problem = this.problem();
+    this.el("profile").disabled = this.busy || edited;
+    this.el("switchHint").hidden = !edited || this.busy;
+    this.el("week").replaceChildren();
+    for (const day of DAYS) {
+      const button = document.createElement("button");
+      button.className = "day";
+      button.disabled = this.busy;
+      button.dataset.day = day;
+      button.setAttribute("aria-pressed", String(this.day === day));
+      button.setAttribute("aria-label", [this.dayName(day), this.describe(this.draft[day]),
+        dirty[day] ? t.changed : ""].filter(Boolean).join(" · "));
+      button.innerHTML = `<span>${this.dayName(day, true)}${dirty[day] ? " *" : ""}</span><span class="track"></span>`;
+      for (const slot of this.draft[day]) {
+        const start = minutes(slot.start);
+        const end = minutes(slot.end);
+        if (!(start < end)) continue;
+        const bar = document.createElement("span");
+        bar.className = "bar " + (slot.mode === HOLD ? "hold" : "charge");
+        bar.style.left = start / 14.4 + "%";
+        bar.style.width = (end - start) / 14.4 + "%";
+        bar.title = this.describe([slot]);
+        button.lastElementChild.append(bar);
+      }
+      button.onclick = () => {
+        this.day = day;
+        this.render();
+        this.el("week").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+      };
+      this.el("week").append(button);
+    }
+    this.el("midnight").hidden = !this.draft[this.day].some(slot => slot.end === "24:00");
+    this.el("add").disabled = this.locked || !freeSlot(this.draft[this.day], this.profile);
+    this.el("copy").disabled = this.locked || !!validate(this.draft[this.day], this.profile);
+    this.el("replace").disabled = this.el("copy").disabled ||
+      !this.el("copyPanel").querySelector("input:checked");
+    this.el("confirm").hidden = true;
+    const failure = ["invalid", "readError", "recheck", "updateDemo", "deviceMissing"].includes(this.status);
+    this.el("save").disabled = this.locked || !edited || !!problem || !!this.remote || failure;
+    this.el("discard").disabled = this.busy || (!edited && !this.remote);
+    this.el("discard").textContent = this.remote ? t.applyRemote : t.discard;
+    this.el("refresh").textContent = edited ? t.check : t.refresh;
+    const status = this.el("status");
+    const warn = failure || this.remote || (edited && this.status === "unconfirmed");
+    status.className = !this.busy && (warn || problem) ? "error" : "muted";
+    let message = this.status;
+    if (!this.busy && !warn) {
+      if (!this.base.editable) message = "readOnly";
+      else if (edited) message = "editing";
+      else if (message === "unconfirmed") message = "ready";
+    }
+    status.textContent = this.busy ? t[message] : problem || t[message];
+    const diff = this.el("diff");
+    diff.hidden = !this.remote;
+    if (this.remote) {
+      diff.replaceChildren();
+      for (const day of Object.keys(changes(this.remote.days, this.draft))) {
+        const line = document.createElement("p");
+        line.textContent = this.dayName(day) + " · " + t.remote + " — " + this.describe(this.remote.days[day])
+          + " · " + t.draft + " — " + this.describe(this.draft[day]);
+        diff.append(line);
+      }
+    }
+  }
+}
+
+if (!customElements.get(tag)) {
+  customElements.define(tag, SolarwattScheduleCard);
+  window.customCards ??= [];
+  window.customCards.push({ type: tag, name: "SOLARWATT · " + messages[language(navigator.language)].title });
+}

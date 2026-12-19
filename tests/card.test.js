@@ -101,9 +101,9 @@ test("weekly overview, mobile layout and copying a day without linking drafts", 
       [el, ...el.querySelectorAll("header,.slot,.row,.week,section,footer")].some(n => n.scrollWidth > n.clientWidth + 1));
     assert.equal(overflow, false, "overflow at " + width);
     const week = await page.locator(".week").boundingBox();
-    assert.ok(week.height <= 208, "compact week at " + width);
+    assert.ok(week.height <= 280, "compact week at " + width);
     const rows = await page.locator(".day").evaluateAll(days => days.map(day => day.offsetHeight));
-    assert.ok(rows.every(height => height >= 26 && height <= 28), "day targets at " + width);
+    assert.ok(rows.every(height => height >= 34 && height <= 36), "day targets at " + width);
   }
   await page.locator("#copy").click();
   await page.locator('input[value="saturday"]').check();

@@ -228,8 +228,8 @@ class SolarwattScheduleCard extends HTMLElement {
       </label>
       <main ${this.base ? "" : "hidden"}>
         <h3>${t.week}</h3>
-        <div class="week" id="week"></div>
-        <div class="axis muted"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+        <div class="overview"><div class="week" id="week"></div>
+          <div class="axis muted"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>
         <div class="row legend muted">${this.modes.map(mode =>
           `<span><i class="${mode === HOLD ? "hold" : "charge"}"></i>${this.modeName(mode)}</span>`).join("")}
           <span><i class="idle"></i>${t.idle}</span></div>
@@ -407,9 +407,10 @@ class SolarwattScheduleCard extends HTMLElement {
     this.el("profile").disabled = this.busy || edited;
     this.el("switchHint").hidden = !edited || this.busy;
     this.el("week").replaceChildren();
+    const today = DAYS[(new Date().getDay() + 6) % 7];
     for (const day of DAYS) {
       const button = document.createElement("button");
-      button.className = "day";
+      button.className = day === today ? "day today" : "day";
       button.disabled = this.busy;
       button.dataset.day = day;
       button.setAttribute("aria-pressed", String(this.day === day));

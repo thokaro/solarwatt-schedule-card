@@ -36,6 +36,8 @@
   "editing": "Ungespeicherte Änderungen",
   "saving": "Übernahme wird geprüft …",
   "saved": "Zeitplan bestätigt",
+  "matched": "Der Portalplan entspricht deinem Entwurf.",
+  "matchedReadOnly": "Der Portalplan entspricht deinem Entwurf. Er kann nur angezeigt werden.",
   "simulated": "Übernahme bestätigt (simuliert)",
   "invalid": "Der Zeitplan enthält unbekannte oder unvollständige Daten. Speichern ist gesperrt.",
   "updateDemo": "Für Wallbox und Plug bitte die vollständige SOLARWATT Schedule Demo ab Version 0.2.0 installieren und Home Assistant neu starten.",

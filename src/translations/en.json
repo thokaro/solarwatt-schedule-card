@@ -36,6 +36,8 @@
   "editing": "Unsaved changes",
   "saving": "Checking changes…",
   "saved": "Schedule confirmed",
+  "matched": "The portal schedule matches your draft.",
+  "matchedReadOnly": "The portal schedule matches your draft. It is read-only.",
   "simulated": "Changes confirmed (simulated)",
   "invalid": "Unknown or incomplete schedule data. Saving is disabled.",
   "updateDemo": "For wallbox and plug schedules, install the full SOLARWATT Schedule Demo version 0.2.0 or later and restart Home Assistant.",

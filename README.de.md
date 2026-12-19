@@ -1,4 +1,4 @@
-# <img src="brand/icon.png" width="36" alt=""> SOLARWATT Schedule Card
+# <img src="https://raw.githubusercontent.com/thokaro/solarwatt-schedule-card/main/brand/icon.png" width="36" height="36" alt=""> SOLARWATT Schedule Card
 
 Mit der Karte bearbeitest du die Wochenpläne von Batterien, Wallboxen und Plugs direkt im Home-Assistant-Dashboard. Du kannst Zeitfenster anlegen und einen Tagesplan auf mehrere Wochentage kopieren. Die Karte prüft Überschneidungen und behält deinen Entwurf, wenn sich der Portalstand zwischenzeitlich ändert.
 
@@ -33,7 +33,7 @@ type: custom:solarwatt-schedule-card
 
 **Das Speichern im Portalbetrieb kann echte Geräte steuern.** Die Karte übernimmt die in Home Assistant ausgewählten Geräte automatisch. Optional beschränkt `device_id` die Auswahl auf ein Gerät aus dem HA-Geräteregister. Die Portalzugangsdaten bleiben in der Integration.
 
-Die Integration benötigt die Aktionen `solarwatt_manager.list_schedule_devices`, `solarwatt_manager.get_schedule` und `solarwatt_manager.set_schedule`. Sie prüft vor der Übertragung den geladenen Stand und liest anschließend die Woche erneut ein.
+Die Integration benötigt die Aktionen `solarwatt_manager.list_schedule_devices`, `solarwatt_manager.get_schedule` und `solarwatt_manager.set_schedule`. Sie prüft vor der Übertragung den geladenen Stand und liest anschließend die Woche erneut ein. Fehlt die Bestätigung, vergleicht die Karte alle sieben Tage mit dem Entwurf. Stimmen die Zeiten und Betriebsarten überein, übernimmt sie den Portalstand ohne erneutes Speichern. Ein Schreibschutz bleibt erhalten.
 
 Für Batterien stehen „Laden“ und „Ladezustand halten“ zur Verfügung. Wallboxen und Plugs verwenden `ON`. Außerhalb eines Zeitfensters gibt die Karte keinen Schaltzustand vor. Teile Zeiträume über Mitternacht auf zwei Tage auf. Als Endzeit bedeutet 00:00 das Ende des gewählten Tages.
 

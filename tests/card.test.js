@@ -71,6 +71,27 @@ test("header embeds the SOLARWATT integration icon without another request", asy
   assert.ok(await page.locator("header").evaluate(el => el.scrollWidth <= el.clientWidth));
 });
 
+test("device and mode pickers reserve room for the arrow and follow the selected mode", async t => {
+  const page = await demo(t, 340);
+  const picker = page.locator("#profile");
+  const mode = page.locator(".slot select").first();
+  for (const field of [picker, mode]) {
+    const [inset, space] = await field.evaluate(select => [
+      parseFloat(getComputedStyle(select.parentElement, "::after").right),
+      parseFloat(getComputedStyle(select).paddingRight),
+    ]);
+    assert.ok(inset >= 14 && space >= inset + 20);
+  }
+  await picker.evaluate(select => { select.selectedOptions[0].textContent = "SOLARWATT Battery vision three · Batterie"; });
+  assert.ok(await page.locator("#picker").evaluate(el => el.scrollWidth <= el.clientWidth));
+  const color = () => mode.evaluate(select => getComputedStyle(select.parentElement, "::before").backgroundColor);
+  const before = await color();
+  await mode.focus();
+  await page.keyboard.press((await mode.inputValue()) === "BATTERY_CHARGE" ? "ArrowUp" : "ArrowDown");
+  assert.notEqual(await color(), before);
+  assert.ok(await picker.isDisabled());
+});
+
 test("weekly overview, mobile layout and copying a day without linking drafts", async t => {
   const page = await demo(t);
   assert.equal(await page.locator(".day").count(), 7);
@@ -79,6 +100,10 @@ test("weekly overview, mobile layout and copying a day without linking drafts", 
     const overflow = await page.locator("ha-card").evaluate(el =>
       [el, ...el.querySelectorAll("header,.slot,.row,.week,section,footer")].some(n => n.scrollWidth > n.clientWidth + 1));
     assert.equal(overflow, false, "overflow at " + width);
+    const week = await page.locator(".week").boundingBox();
+    assert.ok(week.height <= 208, "compact week at " + width);
+    const rows = await page.locator(".day").evaluateAll(days => days.map(day => day.offsetHeight));
+    assert.ok(rows.every(height => height >= 26 && height <= 28), "day targets at " + width);
   }
   await page.locator("#copy").click();
   await page.locator('input[value="saturday"]').check();
@@ -230,6 +255,65 @@ test("portal card discovers without YAML ids and confirms the selected target be
     monday:[{start:"01:15",end:"03:00",mode:"ON"}],
   }});
 });
+
+for (const outcome of ["matching", "read-only", "other day", "delayed"]) {
+  test("plug readback after a failed save response: " + outcome, async t => {
+    const page = await demo(t, 390);
+    await page.evaluate(outcome => {
+      const card = document.querySelector("solarwatt-schedule-card");
+      const days = Object.fromEntries(Object.keys(card.base.days).map(day => [day, []]));
+      days.monday = [{ start: "02:00", end: "03:00", mode: "ON" }];
+      window.writes = [];
+      let rereads = 0;
+      const hass = {
+        language: "de", services: { solarwatt_manager: { list_schedule_devices: {} } },
+        callWS: async message => {
+          if (message.service === "list_schedule_devices") {
+            return {response: { configured: true, devices: [{id:"plug", profile:"plug", name:"Plug"}] }};
+          }
+          if (message.service === "set_schedule") {
+            window.writes.push(message.service_data);
+            throw new Error("Missing confirmation");
+          }
+          const updated = window.writes.length && (++rereads > 1 || outcome !== "delayed");
+          if (updated) {
+            Object.assign(days, window.writes[0].changes);
+            if (outcome === "other day") days.sunday = days.monday;
+          }
+          return {response: {
+            device_id: "plug", days, revision: updated ? "2" : "1",
+            editable: !(updated && outcome === "read-only"),
+          }};
+        },
+      };
+      card.hass = hass;
+      card.setConfig({});
+    }, outcome);
+    const start = page.locator(".slot input").first();
+    await start.fill("01:15");
+    await page.locator("#save").click();
+    await page.locator("#yes").click();
+    const status = page.locator("#status");
+    if (outcome === "delayed") {
+      assert.match(await status.innerText(), /Übernahme nicht bestätigt/);
+      await page.locator("#refresh").click();
+    }
+    assert.equal(await start.inputValue(), "01:15");
+    assert.ok(await page.locator("#save").isDisabled());
+    assert.equal(await page.evaluate(() => window.writes.length), 1);
+    if (outcome === "other day") {
+      assert.match(await status.innerText(), /Portalplan hat sich geändert/);
+      assert.match(await page.locator("#diff").innerText(), /Sonntag/);
+      assert.equal(await page.evaluate(() => document.querySelector("solarwatt-schedule-card").draft.sunday.length), 0);
+    } else {
+      assert.match(await status.innerText(), /Portalplan entspricht deinem Entwurf/);
+      assert.ok(await page.locator("#diff").isHidden());
+      assert.equal(await start.isDisabled(), outcome === "read-only");
+      assert.equal(await page.evaluate(() => document.querySelector("solarwatt-schedule-card").base.revision), "2");
+      if (outcome === "read-only") assert.match(await status.innerText(), /nur angezeigt/);
+    }
+  });
+}
 
 test("server card starts on a plug and never sends its draft to a battery", async t => {
   const page = await demo(t, 390);

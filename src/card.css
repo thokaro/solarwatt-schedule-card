@@ -7,6 +7,8 @@
   --sw-charge:light-dark(#00866d,#62dcba);
   --sw-hold:light-dark(#7053b1,#bda7fa);
   --sw-error:var(--error-color,light-dark(#ae2820,#ffb4ab));
+  --sw-field:color-mix(in srgb,currentColor 3%,transparent);
+  --sw-tint:color-mix(in srgb,var(--sw-blue) 8%,transparent);
   font:14px/1.45 var(--primary-font-family,system-ui,sans-serif);
 }
 * { box-sizing:border-box }
@@ -20,8 +22,8 @@ ha-card {
   padding:clamp(14px,3vw,24px);
 }
 h2,h3,p { margin:0 }
-h2 { font-size:21px; font-weight:500; line-height:1.3 }
-h3 { font-size:16px; font-weight:600 }
+h2 { font-size:21px; font-weight:600; line-height:1.3; letter-spacing:-.01em }
+h3 { font-size:15px; font-weight:600; letter-spacing:.005em }
 small,.muted,label { color:var(--sw-muted); font-size:13px }
 .row { display:flex; align-items:center; flex-wrap:wrap; gap:10px }
 .between { justify-content:space-between }
@@ -30,44 +32,95 @@ header {
   display:grid; grid-template-columns:auto minmax(0,1fr) auto;
   grid-template-areas:"brand title refresh" "brand device refresh"; gap:3px 12px; align-items:center;
 }
-#brand { grid-area:brand; background:white; border-radius:50%; padding:3px }
+#brand { grid-area:brand; background:white; border-radius:50%; padding:3px; box-shadow:0 0 0 1px var(--sw-border),0 2px 6px #0000001a }
 header h2 { grid-area:title }
 #device { grid-area:device }
 #refresh { grid-area:refresh }
 button,select,input {
   font:inherit; color:inherit; background:transparent; min-width:0;
-  border:1px solid var(--sw-border); border-radius:9px; min-height:40px; padding:7px 11px;
+  border:1px solid var(--sw-border); border-radius:10px; min-height:40px; padding:7px 12px;
+  transition:background-color .15s,border-color .15s,color .15s,filter .15s;
 }
 button { font-weight:500; cursor:pointer }
+#refresh,#copy { border-radius:999px; padding-inline:16px }
 button:disabled,select:disabled,input:disabled { opacity:.53; cursor:default }
 button:enabled:hover { background:color-mix(in srgb,var(--sw-blue) 10%,transparent) }
-button.primary { background:var(--sw-blue); color:var(--text-primary-color,light-dark(white,#082739)); border-color:transparent }
+button.primary { background:var(--sw-blue); color:var(--text-primary-color,light-dark(white,#082739)); border-color:transparent; padding-inline:18px; box-shadow:0 1px 3px color-mix(in srgb,var(--sw-blue) 35%,transparent) }
+button.primary:disabled { box-shadow:none }
 button.primary:enabled:hover { background:var(--sw-blue); filter:brightness(.93) }
 button.danger { color:var(--sw-error); border-color:currentColor }
+button.danger:enabled:hover { background:color-mix(in srgb,var(--sw-error) 10%,transparent) }
 button:focus-visible,select:focus-visible,input:focus-visible { outline:2px solid var(--sw-blue); outline-offset:2px }
-.week { margin:10px 0 2px; display:grid; gap:2px }
-.day { display:grid; grid-template-columns:38px 1fr; gap:8px; align-items:center; width:100%; text-align:left; border-color:transparent; padding:6px 9px }
-.day[aria-pressed=true] { border-color:var(--sw-blue); background:color-mix(in srgb,var(--sw-blue) 9%,transparent); font-weight:650 }
-.track { position:relative; height:16px; background:color-mix(in srgb,currentColor 7%,transparent); border-radius:4px; overflow:hidden }
-.track::after { content:""; position:absolute; inset:0; background:linear-gradient(to right,transparent calc(100% - 1px),color-mix(in srgb,currentColor 15%,transparent) 0) 0 0/25% 100% }
-.bar { position:absolute; top:0; height:100% }
+.week { margin:8px 0 2px; display:grid; gap:2px }
+.day { display:grid; grid-template-columns:38px 1fr; gap:8px; align-items:center; width:100%; text-align:left; border-color:transparent; min-height:26px; padding:0 9px; border-radius:8px; color:var(--sw-muted); font-variant-numeric:tabular-nums }
+.day:enabled:hover { background:color-mix(in srgb,currentColor 5%,transparent) }
+.day[aria-pressed=true] { background:var(--sw-tint); color:var(--sw-blue); font-weight:650; box-shadow:inset 3px 0 0 var(--sw-blue) }
+.day[aria-pressed=true]:enabled:hover { background:var(--sw-tint) }
+.track { position:relative; height:14px; background:color-mix(in srgb,var(--primary-text-color,currentColor) 6%,transparent); border-radius:999px; overflow:hidden }
+.track::after { content:""; position:absolute; inset:0; background:linear-gradient(to right,transparent calc(100% - 1px),color-mix(in srgb,var(--primary-text-color,currentColor) 12%,transparent) 0) 0 0/25% 100%; pointer-events:none }
+.bar { position:absolute; top:0; height:100%; border-radius:3px; box-shadow:inset 0 1px 0 #ffffff2e }
 .charge { background:var(--sw-charge) }
 .hold { background:var(--sw-hold) }
 .axis { display:flex; justify-content:space-between; margin:0 10px 0 56px; font-size:12px; font-variant-numeric:tabular-nums }
-.legend { margin-top:13px; column-gap:16px; row-gap:6px }
-.legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px }
+.legend { margin-top:8px; column-gap:16px; row-gap:6px }
+.legend { font-size:12px }
+.legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:-1px }
 .idle { background:color-mix(in srgb,currentColor 18%,transparent) }
 section,footer { margin-top:18px; padding-top:16px; border-top:1px solid var(--sw-border) }
-.slot { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.8fr) auto; gap:10px; align-items:end; margin:14px 0 }
+.slot {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.8fr) auto; gap:10px; align-items:end; margin:12px 0;
+  padding:12px; border:1px solid var(--sw-border); border-radius:14px; background:var(--sw-field);
+}
+.slot>button { color:var(--sw-muted); border-color:transparent }
+.slot>button:enabled:hover { color:var(--sw-error); background:color-mix(in srgb,var(--sw-error) 9%,transparent) }
+#add { border-style:dashed; color:var(--sw-blue); border-color:color-mix(in srgb,var(--sw-blue) 45%,transparent) }
+#add:enabled:hover { border-style:solid }
 label { display:grid; gap:5px; min-width:0 }
-input,select { color:var(--primary-text-color,light-dark(#202124,#eee)); width:100%; font-size:14px }
+input,select { color:var(--primary-text-color,light-dark(#202124,#eee)); width:100%; font-size:14px; background:var(--ha-card-background,var(--card-background-color,light-dark(white,#1d2022))) }
+input:enabled:hover { border-color:color-mix(in srgb,var(--sw-blue) 60%,var(--sw-border)) }
+.select-field { position:relative; display:grid; min-width:0; align-items:center }
+.select-field select {
+  appearance:none; padding-inline:13px 42px; text-overflow:ellipsis; cursor:pointer;
+}
+.select-field::after {
+  content:""; position:absolute; right:17px; width:8px; height:8px; pointer-events:none;
+  border:solid currentColor; border-width:0 2px 2px 0; transform:translateY(-2px) rotate(45deg);
+}
+.select-field:has(select:disabled)::after { opacity:.5 }
+.select-field:focus-within::after { color:var(--sw-blue) }
+.select-field select:enabled:hover,.select-field select:focus { border-color:var(--sw-blue) }
+.select-field select:disabled { cursor:default }
+.mode-field select { padding-inline-start:32px }
+.mode-field::before {
+  content:""; position:absolute; left:13px; width:10px; height:10px; pointer-events:none;
+  border-radius:50%; background:var(--sw-charge);
+}
+.mode-field:has([data-hold=true]:checked)::before { background:var(--sw-hold) }
 select option { background:var(--card-background-color,light-dark(white,#1d2022)) }
+@supports (appearance:base-select) {
+  @media (pointer:fine) {
+    .select-field select,.select-field select::picker(select) { appearance:base-select }
+    .select-field select::picker-icon { display:none }
+    .select-field select { overflow-wrap:anywhere }
+    .select-field select::picker(select) {
+      inline-size:anchor-size(width); margin-block:5px; padding:4px; border:1px solid var(--sw-border); border-radius:12px;
+      background:var(--ha-card-background,var(--card-background-color,light-dark(white,#1d2022)));
+      color:inherit; box-shadow:0 6px 22px #0002; max-width:calc(100vw - 24px);
+    }
+    .select-field option { padding:9px 10px; border-radius:8px; background:transparent; white-space:normal; overflow-wrap:anywhere }
+    .select-field option:checked { background:color-mix(in srgb,var(--sw-blue) 12%,transparent) }
+    .select-field option:hover { background:color-mix(in srgb,var(--sw-blue) 7%,transparent) }
+    .select-field option::checkmark { color:var(--sw-blue); order:1; margin-inline-start:auto }
+    .select-field:has(select:open)::after { transform:translateY(2px) rotate(225deg) }
+  }
+}
 input[type=time] { padding-inline:6px }
-.panel { background:color-mix(in srgb,var(--sw-blue) 7%,transparent); padding:14px; border-radius:10px; margin-top:12px }
+.panel { background:var(--sw-tint); border:1px solid color-mix(in srgb,var(--sw-blue) 22%,transparent); padding:14px; border-radius:14px; margin-top:12px }
 .targets { margin:8px 0; gap:6px }
-.targets label { display:flex; flex-direction:row; align-items:center; min-height:42px; padding:0 7px; color:inherit }
+.targets label { display:flex; flex-direction:row; align-items:center; min-height:40px; padding:0 12px 0 9px; color:inherit; border:1px solid var(--sw-border); border-radius:999px; background:var(--ha-card-background,var(--card-background-color,light-dark(white,#1d2022))); cursor:pointer }
+.targets label:has(:checked) { border-color:var(--sw-blue); background:color-mix(in srgb,var(--sw-blue) 14%,transparent) }
 .targets input { min-height:0; width:18px; height:18px; accent-color:var(--sw-blue) }
-#status { margin-bottom:12px; overflow-wrap:anywhere }
+#status { margin-bottom:12px; overflow-wrap:anywhere; font-size:13px }
 .error { color:var(--sw-error) }
 #slots>p { margin:16px 0 }
 #midnight { margin-bottom:10px }
@@ -77,10 +130,11 @@ input[type=time] { padding-inline:6px }
   .slot { grid-template-columns:1fr 1fr; gap:8px }
   .slot label:nth-child(3) { grid-column:1/-1 }
   .slot button { grid-column:1/-1; justify-self:end; min-height:36px }
-  .slot+.slot { border-top:1px solid var(--sw-border); padding-top:12px }
   input,select { font-size:16px }
   button,input,select { min-height:44px }
-  .day { min-height:44px }
+}
+@media (pointer:coarse) {
+  .day { min-height:28px }
 }
 @container (max-width:420px) {
   header { grid-template-areas:"brand title refresh" "device device device"; gap:7px 8px }

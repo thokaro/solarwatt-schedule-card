@@ -1,4 +1,4 @@
-# <img src="brand/icon.png" width="36" alt=""> SOLARWATT Schedule Card
+# <img src="https://raw.githubusercontent.com/thokaro/solarwatt-schedule-card/main/brand/icon.png" width="36" height="36" alt=""> SOLARWATT Schedule Card
 
 [Deutsche Anleitung](README.de.md) · [SOLARWATT Manager integration](https://github.com/thokaro/solarwatt-manager-homeassistant)
 
@@ -40,6 +40,8 @@ type: custom:solarwatt-schedule-card
 | `solarwatt_manager.list_schedule_devices` | Find selected batteries, wallboxes and plugs |
 | `solarwatt_manager.get_schedule` | Read a week and its current revision |
 | `solarwatt_manager.set_schedule` | Submit changed days and verify the resulting week |
+
+If the save confirmation is lost, the card compares the entire week with the draft. When all times and modes match, it adopts the latest portal state and its editing permissions without repeating the write.
 
 Battery slots support charging and holding the current charge. Wallboxes and plugs use `ON`. A gap in the schedule does not imply a particular device state. Split overnight periods across two days. The end time 00:00 means the end of the selected day.
 

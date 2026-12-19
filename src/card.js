@@ -160,6 +160,11 @@ class SolarwattScheduleCard extends HTMLElement {
   }
 
   compare(current, unchanged = "unconfirmed") {
+    // A write can reach the portal even if its confirmation never reached HA.
+    if (!Object.keys(changes(current.days, this.draft)).length) {
+      this.apply(current, "matched");
+      return;
+    }
     const changed = current.revision !== this.base.revision ||
       current.editable !== this.base.editable || Object.keys(changes(this.base.days, current.days)).length;
     this.remote = changed ? current : null;
@@ -218,7 +223,7 @@ class SolarwattScheduleCard extends HTMLElement {
         <h2>${t.title}</h2><small id="device"></small>
         <button id="refresh">${t.refresh}</button></header>
       <label id="picker" ${this.demo || this.serverDemo ? "" : "hidden"}>${this.inventory ? t.haDevice : t.device}
-        <select id="profile"></select>
+        <span class="select-field"><select id="profile"></select></span>
         <small id="switchHint" hidden>${t.switchHint}</small>
       </label>
       <main ${this.base ? "" : "hidden"}>
@@ -252,11 +257,11 @@ class SolarwattScheduleCard extends HTMLElement {
         </div></div>
       </footer>
       <section id="testMode" ${this.serverDemo ? "" : "hidden"}>
-        <label>${t.scenario}<select id="demoScenario">
+        <label>${t.scenario}<span class="select-field"><select id="demoScenario">
           <option value="normal">${t.normal}</option>
           <option value="conflict">${t.fakeConflict}</option>
           <option value="unconfirmed">${t.fakeUnconfirmed}</option>
-        </select></label>
+        </select></span></label>
       </section></ha-card>`;
     this.el("brand").src = icon;
     const picker = this.el("profile");
@@ -375,8 +380,8 @@ class SolarwattScheduleCard extends HTMLElement {
       row.className = "slot";
       row.innerHTML = `<label>${t.start}<input type="time"></label>
         <label>${t.end}<input type="time"></label>
-        <label>${t.mode}<select>${this.modes.map(mode =>
-          `<option value="${mode}">${this.modeName(mode)}</option>`).join("")}</select></label>
+        <label>${t.mode}<span class="select-field mode-field"><select>${this.modes.map(mode =>
+          `<option value="${mode}" data-hold="${mode === HOLD}">${this.modeName(mode)}</option>`).join("")}</select></span></label>
         <button aria-label="${t.remove} · ${i + 1}">${t.remove}</button>`;
       for (const [j, key] of ["start", "end", "mode"].entries()) {
         const input = row.querySelectorAll("input,select")[j];
@@ -445,7 +450,7 @@ class SolarwattScheduleCard extends HTMLElement {
     status.className = !this.busy && (warn || problem) ? "error" : "muted";
     let message = this.status;
     if (!this.busy && !warn) {
-      if (!this.base.editable) message = "readOnly";
+      if (!this.base.editable) message = message === "matched" ? "matchedReadOnly" : "readOnly";
       else if (edited) message = "editing";
       else if (message === "unconfirmed") message = "ready";
     }

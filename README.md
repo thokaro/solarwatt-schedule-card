@@ -1,4 +1,4 @@
-# SOLARWATT Schedule Card
+# <img src="brand/icon.png" width="36" alt=""> SOLARWATT Schedule Card
 
 [Deutsche Anleitung](README.de.md) · [SOLARWATT Manager integration](https://github.com/thokaro/solarwatt-manager-homeassistant)
 

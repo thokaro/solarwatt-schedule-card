@@ -2,6 +2,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
 
 let browser;
 before(async () => {
@@ -54,13 +55,29 @@ test("demo device picker protects edits and separates saved ON schedules", async
   assert.equal(await page.locator(".slot").count(), 2);
 });
 
+test("header embeds the SOLARWATT integration icon without another request", async t => {
+  const page = await demo(t, 390);
+  const logo = page.locator("header img");
+  const source = await readFile(new URL("../brand/icon.png", import.meta.url));
+  assert.equal(await logo.getAttribute("src"), "data:image/png;base64," + source.toString("base64"));
+  assert.equal(await logo.evaluate(async img => {
+    await img.decode();
+    return img.naturalWidth;
+  }), 256);
+  assert.ok(await logo.isVisible());
+  await page.setViewportSize({ width: 320, height: 1000 });
+  await page.locator("#add").click();
+  assert.ok(await page.locator("#refresh").evaluate(btn => btn.scrollWidth <= btn.clientWidth));
+  assert.ok(await page.locator("header").evaluate(el => el.scrollWidth <= el.clientWidth));
+});
+
 test("weekly overview, mobile layout and copying a day without linking drafts", async t => {
   const page = await demo(t);
   assert.equal(await page.locator(".day").count(), 7);
   for (const width of [830, 675, 390, 320]) {
     await page.setViewportSize({ width, height: 1200 });
     const overflow = await page.locator("ha-card").evaluate(el =>
-      [el, ...el.querySelectorAll(".slot,.row,.week,section,footer")].some(n => n.scrollWidth > n.clientWidth + 1));
+      [el, ...el.querySelectorAll("header,.slot,.row,.week,section,footer")].some(n => n.scrollWidth > n.clientWidth + 1));
     assert.equal(overflow, false, "overflow at " + width);
   }
   await page.locator("#copy").click();

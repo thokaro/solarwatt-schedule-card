@@ -26,7 +26,14 @@ small,.muted,label { color:var(--sw-muted); font-size:13px }
 .row { display:flex; align-items:center; flex-wrap:wrap; gap:10px }
 .between { justify-content:space-between }
 header,#picker { margin-bottom:18px }
-header small { display:block; margin-top:3px }
+header {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto;
+  grid-template-areas:"brand title refresh" "brand device refresh"; gap:3px 12px; align-items:center;
+}
+#brand { grid-area:brand; background:white; border-radius:50%; padding:3px }
+header h2 { grid-area:title }
+#device { grid-area:device }
+#refresh { grid-area:refresh }
 button,select,input {
   font:inherit; color:inherit; background:transparent; min-width:0;
   border:1px solid var(--sw-border); border-radius:9px; min-height:40px; padding:7px 11px;
@@ -74,6 +81,11 @@ input[type=time] { padding-inline:6px }
   input,select { font-size:16px }
   button,input,select { min-height:44px }
   .day { min-height:44px }
+}
+@container (max-width:420px) {
+  header { grid-template-areas:"brand title refresh" "device device device"; gap:7px 8px }
+  #brand { width:34px; height:34px }
+  #refresh { max-width:max(106px,32cqi); padding-inline:7px }
 }
 @container (max-width:320px) {
   .slot { grid-template-columns:1fr }

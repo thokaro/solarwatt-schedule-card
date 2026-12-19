@@ -8,7 +8,7 @@ await build({
   entryPoints: ["src/card.js"],
   bundle: true,
   format: "iife",
-  loader: { ".css": "text" },
+  loader: { ".css": "text", ".png": "dataurl" },
   target: "es2022",
   outfile,
 });

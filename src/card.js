@@ -3,6 +3,7 @@ import { createDemo } from "./demo.js";
 import de from "./translations/de.json";
 import en from "./translations/en.json";
 import css from "./card.css";
+import icon from "../brand/icon.png";
 
 const tag = "solarwatt-schedule-card";
 const messages = { de, en };
@@ -212,7 +213,9 @@ class SolarwattScheduleCard extends HTMLElement {
   render() {
     const t = this.t;
     this.shadowRoot.innerHTML = `<style>${css}</style><ha-card lang="${this.locale}">
-      <header class="row between"><div><h2>${t.title}</h2><small id="device"></small></div>
+      <header>
+        <img id="brand" width="40" height="40" alt="">
+        <h2>${t.title}</h2><small id="device"></small>
         <button id="refresh">${t.refresh}</button></header>
       <label id="picker" ${this.demo || this.serverDemo ? "" : "hidden"}>${this.inventory ? t.haDevice : t.device}
         <select id="profile"></select>
@@ -255,6 +258,7 @@ class SolarwattScheduleCard extends HTMLElement {
           <option value="unconfirmed">${t.fakeUnconfirmed}</option>
         </select></label>
       </section></ha-card>`;
+    this.el("brand").src = icon;
     const picker = this.el("profile");
     if (this.inventory) {
       const counts = new Map();

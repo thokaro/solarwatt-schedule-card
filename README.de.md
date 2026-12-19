@@ -1,4 +1,4 @@
-# SOLARWATT Schedule Card
+# <img src="brand/icon.png" width="36" alt=""> SOLARWATT Schedule Card
 
 Mit der Karte bearbeitest du die Wochenpläne von Batterien, Wallboxen und Plugs direkt im Home-Assistant-Dashboard. Du kannst Zeitfenster anlegen und einen Tagesplan auf mehrere Wochentage kopieren. Die Karte prüft Überschneidungen und behält deinen Entwurf, wenn sich der Portalstand zwischenzeitlich ändert.
 

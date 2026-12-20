@@ -10,6 +10,22 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
+const time = (slot, key) => {
+  const box = slot.locator(`.time[data-key="${key}"]`);
+  return {
+    async fill(value) {
+      const [hours, minutes] = value.split(":");
+      await box.locator(".hh").fill(hours);
+      await box.locator(".mm").fill(minutes);
+      await box.locator(".mm").blur();
+    },
+    async value() {
+      return (await box.locator(".hh").inputValue()) + ":" + (await box.locator(".mm").inputValue());
+    },
+    isDisabled: () => box.locator(".hh").isDisabled(),
+  };
+};
+
 async function demo(t, width = 820, lang = "de") {
   const page = await browser.newPage({ viewport: { width, height: 1180 }, colorScheme: "light" });
   const errors = [];
@@ -25,7 +41,7 @@ async function demo(t, width = 820, lang = "de") {
 test("demo device picker protects edits and separates saved ON schedules", async t => {
   const page = await demo(t, 360);
   const picker = page.locator("#profile");
-  const start = page.locator(".slot input").first();
+  const start = time(page.locator(".slot").first(), "start");
   const selectDevice = async (device, label) => {
     await picker.selectOption(device);
     await page.locator(".legend").getByText(label).waitFor();
@@ -39,17 +55,17 @@ test("demo device picker protects edits and separates saved ON schedules", async
   await page.locator("#save").click();
   await page.getByText("Übernahme bestätigt (simuliert)").waitFor();
   await selectDevice("plug", "Einschalten");
-  assert.equal(await start.inputValue(), "04:15");
+  assert.equal(await start.value(), "04:15");
   await page.locator("#add").click();
   assert.equal(await page.locator(".slot select").last().inputValue(), "ON");
   await page.locator("#save").click();
   await page.getByText("Übernahme bestätigt (simuliert)").waitFor();
   await selectDevice("wallbox", "Laden freigeben");
-  assert.equal(await start.inputValue(), "01:15");
+  assert.equal(await start.value(), "01:15");
   assert.equal(await page.locator(".slot").count(), 1);
   await picker.selectOption("battery");
   await page.locator(".legend").getByText("Ladezustand halten").waitFor();
-  assert.equal(await start.inputValue(), "01:00");
+  assert.equal(await start.value(), "01:00");
   assert.equal(await page.locator(".slot").count(), 2);
   await selectDevice("plug", "Einschalten");
   assert.equal(await page.locator(".slot").count(), 2);
@@ -204,7 +220,7 @@ test("discovery lists individual HA devices, preserves drafts and never falls ba
   ]);
   assert.equal(await picker.inputValue(), "one");
   await picker.selectOption("two");
-  const start = page.locator(".slot input").first();
+  const start = time(page.locator(".slot").first(), "start");
   await start.fill("05:30");
   await page.locator("#save").click();
   await page.getByText("Demo-Zeitplan in Home Assistant gespeichert").waitFor();
@@ -212,23 +228,51 @@ test("discovery lists individual HA devices, preserves drafts and never falls ba
   assert.ok(calls.every(c => c.domain === "solarwatt_schedule_demo"));
   assert.deepEqual(calls.map(c => c.service_data.registry_id), [undefined, "one", "two", "two"]);
   await picker.selectOption("one");
-  assert.equal(await start.inputValue(), "06:00");
+  assert.equal(await start.value(), "06:00");
   await start.fill("04:30");
   await page.evaluate(() => { window.available.shift(); });
   await page.locator("#refresh").click();
   await page.getByText(/Das Gerät ist nicht mehr verfügbar/).waitFor();
-  assert.equal(await start.inputValue(), "04:30");
+  assert.equal(await start.value(), "04:30");
   assert.ok(await page.locator("#save").isDisabled());
   await page.locator("#discard").click();
   await page.locator("#yes").click();
   await page.getByText("Zeitplan geladen").waitFor();
   assert.equal(await picker.inputValue(), "two");
-  assert.equal(await start.inputValue(), "05:30");
+  assert.equal(await start.value(), "05:30");
   await page.evaluate(() => { window.available = []; });
   await page.locator("#refresh").click();
   await page.getByText(/Keine passende Batterie/).waitFor();
   assert.equal(await picker.isVisible(), false);
   assert.equal(await page.locator("#save").isVisible(), false);
+});
+
+test("missing and outdated Manager show setup help and recover when services appear", async t => {
+  const page = await demo(t, 320);
+  await page.evaluate(() => {
+    const card = document.querySelector("solarwatt-schedule-card");
+    window.requests = [];
+    card.hass = { language:"de", services:{}, callWS:async message => {
+      window.requests.push(message.service);
+      return {response:{configured:true, devices:[]}};
+    }};
+    card.setConfig(card.constructor.getStubConfig(card.ha));
+  });
+  const status = page.locator("#status");
+  assert.match(await status.innerText(), /Manager ist nicht verfügbar/);
+  await page.evaluate(() => {
+    const card = document.querySelector("solarwatt-schedule-card");
+    card.hass = {...card.ha, services:{solarwatt_manager:{get_schedule:{}}}};
+  });
+  await page.locator("#refresh").click();
+  assert.match(await status.innerText(), /Zeitplanaktionen fehlen.*2026\.12\.1/);
+  assert.deepEqual(await page.evaluate(() => window.requests), []);
+  await page.evaluate(() => {
+    const card = document.querySelector("solarwatt-schedule-card");
+    card.hass = {...card.ha, services:{solarwatt_manager:{list_schedule_devices:{},get_schedule:{},set_schedule:{}}}};
+  });
+  await page.getByText(/Keine passende Batterie/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.requests), ["list_schedule_devices"]);
 });
 
 test("portal card discovers without YAML ids and confirms the selected target before PUT", async t => {
@@ -239,7 +283,7 @@ test("portal card discovers without YAML ids and confirms the selected target be
     days.monday = [{ start: "02:00", end: "03:00", mode: "ON" }];
     window.calls = [];
     const hass = {
-      language: "de", services: { solarwatt_manager: { list_schedule_devices: {} } },
+      language: "de", services: { solarwatt_manager: { list_schedule_devices: {}, get_schedule: {}, set_schedule: {} } },
       callWS: async message => {
         window.calls.push(message);
         if (message.service === "list_schedule_devices") {
@@ -256,7 +300,7 @@ test("portal card discovers without YAML ids and confirms the selected target be
   await page.locator(".legend").getByText("Laden freigeben").waitFor();
   assert.match(await page.locator("#device").innerText(), /Portal/);
   assert.ok(await page.locator("#testMode").isHidden());
-  await page.locator(".slot input").first().fill("01:15");
+  await time(page.locator(".slot").first(), "start").fill("01:15");
   await page.locator("#save").click();
   assert.match(await page.locator("#confirm").innerText(), /Garage/);
   await page.locator("#no").click();
@@ -283,7 +327,7 @@ for (const outcome of ["matching", "read-only", "other day", "delayed"]) {
       window.writes = [];
       let rereads = 0;
       const hass = {
-        language: "de", services: { solarwatt_manager: { list_schedule_devices: {} } },
+        language: "de", services: { solarwatt_manager: { list_schedule_devices: {}, get_schedule: {}, set_schedule: {} } },
         callWS: async message => {
           if (message.service === "list_schedule_devices") {
             return {response: { configured: true, devices: [{id:"plug", profile:"plug", name:"Plug"}] }};
@@ -306,7 +350,7 @@ for (const outcome of ["matching", "read-only", "other day", "delayed"]) {
       card.hass = hass;
       card.setConfig({});
     }, outcome);
-    const start = page.locator(".slot input").first();
+    const start = time(page.locator(".slot").first(), "start");
     await start.fill("01:15");
     await page.locator("#save").click();
     await page.locator("#yes").click();
@@ -315,7 +359,7 @@ for (const outcome of ["matching", "read-only", "other day", "delayed"]) {
       assert.match(await status.innerText(), /Übernahme nicht bestätigt/);
       await page.locator("#refresh").click();
     }
-    assert.equal(await start.inputValue(), "01:15");
+    assert.equal(await start.value(), "01:15");
     assert.ok(await page.locator("#save").isDisabled());
     assert.equal(await page.evaluate(() => window.writes.length), 1);
     if (outcome === "other day") {
@@ -345,7 +389,7 @@ test("server card starts on a plug and never sends its draft to a battery", asyn
     card.setConfig({ demo: "server", demo_device: "plug" });
   });
   await page.locator(".legend").getByText("Einschalten").waitFor();
-  await page.locator(".slot input").first().fill("04:30");
+  await time(page.locator(".slot").first(), "start").fill("04:30");
   await page.locator("#save").click();
   await page.getByText("Demo-Zeitplan in Home Assistant gespeichert").waitFor();
   const calls = await page.evaluate(() => window.calls);
@@ -390,9 +434,42 @@ test("server demo uses only the isolated HA actions and sends the selected scena
   assert.deepEqual(calls.map(call => call.service_data.scenario), [undefined, "unconfirmed", "normal"]);
 });
 
+test("time fields work like Home Assistant: hour and minute, arrows, limits and 24:00", async t => {
+  const page = await demo(t, 390);
+  const slot = page.locator(".slot").first();
+  const hours = slot.locator('[data-key="start"] .hh');
+  const minutes = slot.locator('[data-key="start"] .mm');
+  assert.equal(await time(slot, "start").value(), "01:00");
+  await hours.focus();
+  await page.keyboard.type("7");
+  assert.ok(await minutes.evaluate(el => el.matches(":focus")));
+  await page.keyboard.type("x45");
+  assert.equal(await time(slot, "start").value(), "07:45");
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await minutes.inputValue(), "46");
+  await hours.fill("31");
+  assert.equal(await hours.inputValue(), "23");
+  await hours.fill("02");
+  await minutes.fill("");
+  await minutes.blur();
+  assert.equal(await time(slot, "start").value(), "02:00");
+  await time(slot, "end").fill("24:30");
+  assert.equal(await time(slot, "end").value(), "24:00");
+  assert.equal(await page.evaluate(() => document.querySelector("solarwatt-schedule-card").draft.monday[0].start), "02:00");
+  assert.match(await page.locator("#status").innerText(), /überschneiden/);
+  await page.evaluate(() => { HTMLInputElement.prototype.showPicker = function () { window.picked = this.value; }; });
+  await slot.locator('[data-key="end"] .pick').click();
+  assert.equal(await page.evaluate(() => window.picked), "00:00");
+  await slot.locator('[data-key="end"] .picker').evaluate(el => {
+    el.value = "03:30";
+    el.dispatchEvent(new Event("change"));
+  });
+  assert.equal(await time(slot, "end").value(), "03:30");
+});
+
 test("overlap, midnight, simulated failure and portal conflict preserve user input", async t => {
   const page = await demo(t);
-  const end = page.locator(".slot").first().locator("input").last();
+  const end = time(page.locator(".slot").first(), "end");
   await end.fill("05:01");
   assert.equal(await page.locator("#save").isDisabled(), true);
   assert.match(await page.locator("#status").innerText(), /überschneiden/);
@@ -401,22 +478,22 @@ test("overlap, midnight, simulated failure and portal conflict preserve user inp
   await page.locator("#save").click();
   assert.equal(await page.locator("#add").isDisabled(), true);
   await page.getByText(/Übernahme nicht bestätigt/).waitFor();
-  assert.equal(await end.inputValue(), "04:45");
+  assert.equal(await end.value(), "04:45");
   await page.locator("#scenario").selectOption("conflict");
   await page.locator("#save").click();
   await page.locator("#diff").waitFor();
   assert.match(await page.locator("#diff").innerText(), /Sonntag/);
-  assert.equal(await end.inputValue(), "04:45");
+  assert.equal(await end.value(), "04:45");
   assert.equal(await page.locator("#save").isDisabled(), true);
   await page.locator("#discard").click();
   await page.locator("#no").click();
-  assert.equal(await end.inputValue(), "04:45");
+  assert.equal(await end.value(), "04:45");
   await page.locator("#discard").click();
   await page.locator("#yes").click();
-  assert.equal(await end.inputValue(), "05:00");
+  assert.equal(await end.value(), "05:00");
   await page.locator('[data-day="sunday"]').click();
   await end.fill("00:00");
-  assert.equal(await page.locator("#midnight").isVisible(), true);
+  assert.equal(await end.value(), "24:00");
   assert.equal(await page.locator("#save").isEnabled(), true);
 });
 

@@ -2,15 +2,26 @@
 
 Mit der Karte bearbeitest du die Wochenpläne von Batterien, Wallboxen und Plugs direkt im Home-Assistant-Dashboard. Du kannst Zeitfenster anlegen, einen Tagesplan auf mehrere Wochentage kopieren oder die ganze Woche zurücksetzen. Die Karte prüft Überschneidungen und behält deinen Entwurf, wenn sich der Portalstand zwischenzeitlich ändert.
 
-**Entwicklungsvorschau.** Die Browserdemo funktioniert eigenständig. Für echte Zeitpläne brauchst du eine Version der [SOLARWATT-Manager-Integration](https://github.com/thokaro/solarwatt-manager-homeassistant) mit den drei unten genannten Aktionen. Die Anbindung wurde mit simulierten Portalantworten getestet. Vergleiche den angezeigten Plan vor dem ersten Speichern mit dem Portal.
+Für echte Geräte brauchst du die [SOLARWATT-Manager-Integration](https://github.com/thokaro/solarwatt-manager-homeassistant) mit Portalzugang und Zeitplanaktionen. Die erste dafür vorgesehene stabile Version ist **2026.12.1**. Für den Test vor der Veröffentlichung funktioniert auch **2026.12.1b11**. Die Browserdemo läuft ohne Integration.
+
+<img src="docs/schedule-de.png" width="600" alt="Batterie mit Ladezeiten am Morgen und gehaltenem Ladezustand am Abend. Unter der Woche sind zwei Zeitfenster ausgewählt.">
 
 ## Installation
 
-Öffne in HACS das Menü **⋮ → Benutzerdefinierte Repositories**. Füge die folgende Adresse als Typ **Dashboard** hinzu und lade **SOLARWATT Schedule Card** herunter.
+### Marketplace ab Home Assistant 2026.11
 
-```text
-https://github.com/thokaro/solarwatt-schedule-card
-```
+1. Öffne als Administrator **Einstellungen → Marketplace → Über Link hinzufügen**.
+2. Gib `https://github.com/thokaro/solarwatt-schedule-card` ein und wähle **Hinzufügen**. Falls Home Assistant nach dem Typ fragt, wähle **Dashboard**.
+3. Öffne **SOLARWATT Schedule Card**, wähle **Installieren** und lade den Browser neu. Bei über YAML verwalteten Ressourcen übernimm den im Installationsdialog angezeigten Eintrag.
+4. Bearbeite dein Dashboard und wähle **Karte hinzufügen → Manuell**. Verwende eines der Beispiele unten.
+
+[Weitere Hinweise zum Marketplace](https://www.home-assistant.io/integrations/marketplace/#custom-repositories)
+
+### HACS bis Home Assistant 2026.10
+
+Füge in HACS unter **⋮ → Benutzerdefinierte Repositories** denselben GitHub-Link als **Dashboard** hinzu. Lade die Karte herunter und aktualisiere die Browserseite.
+
+### Manuelle Installation
 
 Für die manuelle Installation kopiere [solarwatt-schedule-card.js](https://raw.githubusercontent.com/thokaro/solarwatt-schedule-card/main/dist/solarwatt-schedule-card.js) nach `/config/www/` und füge `/local/solarwatt-schedule-card.js` als JavaScript-Modul unter den Dashboard-Ressourcen hinzu. Verwende nur eine Installationsart. Lade die Browserseite anschließend vollständig neu.
 
@@ -35,6 +46,8 @@ type: custom:solarwatt-schedule-card
 
 Die Integration benötigt die Aktionen `solarwatt_manager.list_schedule_devices`, `solarwatt_manager.get_schedule` und `solarwatt_manager.set_schedule`. Sie prüft vor der Übertragung den geladenen Stand und liest anschließend die Woche erneut ein. Fehlt die Bestätigung, vergleicht die Karte alle sieben Tage mit dem Entwurf. Stimmen die Zeiten und Betriebsarten überein, übernimmt sie den Portalstand ohne erneutes Speichern. Ein Schreibschutz bleibt erhalten.
 
-Für Batterien stehen „Laden“ und „Ladezustand halten“ zur Verfügung. Wallboxen und Plugs verwenden `ON`. Außerhalb eines Zeitfensters gibt die Karte keinen Schaltzustand vor. Teile Zeiträume über Mitternacht auf zwei Tage auf. Als Endzeit bedeutet 00:00 das Ende des gewählten Tages.
+Für Batterien stehen „Laden“ und „Ladezustand halten“ zur Verfügung. Wallboxen und Plugs verwenden `ON`. Außerhalb eines Zeitfensters gibt die Karte keinen Schaltzustand vor. Teile Zeiträume über Mitternacht auf zwei Tage auf. Als Endzeit steht 24:00 für das Ende des gewählten Tages.
+
+**Woche zurücksetzen** leert zuerst den Entwurf. Erst nach **Änderungen speichern** und der Bestätigung für das gewählte Gerät löscht die Karte den Portalplan. Bei einer verzögerten Batterieantwort prüfe den Portalstand, bevor du erneut speicherst. Den zurückgelesenen Plan findest du am Gerät unter **Diagnose → Zeitplan**.
 
 Die optionale Testintegration nutzt `demo: server`. Sie speichert Testpläne lokal in Home Assistant und lädt die Karte automatisch. Binde dabei keine zweite Kopie der Karte ein.

@@ -12,7 +12,7 @@ const language = code => code?.split("-")[0] === "de" ? "de" : "en";
 class SolarwattScheduleCard extends HTMLElement {
   static getStubConfig(hass) {
     if (hass?.services?.solarwatt_schedule_demo) return { demo: "server" };
-    return hass?.services?.solarwatt_manager?.list_schedule_devices ? {} : { demo: true };
+    return {};
   }
 
   constructor() {
@@ -79,7 +79,20 @@ class SolarwattScheduleCard extends HTMLElement {
       this.locale = lang;
       this.render();
     }
+    if (this.live && ["managerMissing", "managerUpdate"].includes(this.status) &&
+        this.ha.services && !this.managerIssue()) {
+      this.load();
+      return;
+    }
     this.start();
+  }
+
+  managerIssue() {
+    if (!this.live || !this.ha?.services) return null;
+    const manager = this.ha.services.solarwatt_manager;
+    if (!manager) return "managerMissing";
+    return manager.list_schedule_devices && manager.get_schedule && manager.set_schedule
+      ? null : "managerUpdate";
   }
 
   connectedCallback() { this.start(); }
@@ -116,6 +129,11 @@ class SolarwattScheduleCard extends HTMLElement {
     this.status = "loading";
     this.render();
     try {
+      const issue = this.managerIssue();
+      if (issue) {
+        this.status = issue;
+        return;
+      }
       const listLive = this.live && (!this.pinned || this.ha.services?.solarwatt_manager?.list_schedule_devices);
       const listDemo = this.serverDemo && this.ha.services?.solarwatt_schedule_demo?.list_schedule_devices;
       if (refreshDevices && (listLive || listDemo)) {
@@ -241,7 +259,7 @@ class SolarwattScheduleCard extends HTMLElement {
             <div class="row"><button id="replace" disabled>${t.replace}</button>
               <button id="cancelCopy">${t.cancel}</button></div>
           </div>
-          <div id="slots"></div><p class="muted" id="midnight" hidden>${t.midnight}</p>
+          <div id="slots"></div>
           <div class="row"><button id="add">+ ${t.add}</button>
             <button id="reset">${t.reset}</button></div>
         </section>
@@ -383,25 +401,79 @@ class SolarwattScheduleCard extends HTMLElement {
     for (const [i, slot] of slots.entries()) {
       const row = document.createElement("div");
       row.className = "slot";
-      row.innerHTML = `<label>${t.start}<input type="time"></label>
-        <label>${t.end}<input type="time"></label>
+      const clock = (key, label) => `<label>${label}<span class="time" data-key="${key}">
+        <input class="hh" inputmode="numeric" maxlength="2" autocomplete="off" aria-label="${label} · ${t.hour}">
+        <span aria-hidden="true">:</span>
+        <input class="mm" inputmode="numeric" maxlength="2" autocomplete="off" aria-label="${label} · ${t.minute}">
+        <button type="button" class="pick" tabindex="-1" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16m0-18a10 10 0 1 1 0 20 10 10 0 0 1 0-20m.5 5v5.25l4.5 2.67-.75 1.23L11 13V7z"/></svg></button>
+        <input type="time" class="picker" tabindex="-1" aria-hidden="true"></span></label>`;
+      row.innerHTML = `${clock("start", t.start)}${clock("end", t.end)}
         <label>${t.mode}<span class="select-field mode-field"><select>${this.modes.map(mode =>
           `<option value="${mode}" data-hold="${mode === HOLD}">${this.modeName(mode)}</option>`).join("")}</select></span></label>
         <button aria-label="${t.remove} · ${i + 1}">${t.remove}</button>`;
-      for (const [j, key] of ["start", "end", "mode"].entries()) {
-        const input = row.querySelectorAll("input,select")[j];
-        input.value = slot[key] === "24:00" ? "00:00" : slot[key];
-        input.disabled = this.locked || (key === "mode" && this.modes.length === 1);
-        input.oninput = () => {
-          slot[key] = key === "end" && input.value === "00:00" ? "24:00" : input.value;
-          this.update();
-        };
-      }
+      for (const key of ["start", "end"]) this.clock(row.querySelector(`[data-key=${key}]`), slot, key);
+      const mode = row.querySelector("select");
+      mode.value = slot.mode;
+      mode.disabled = this.locked || this.modes.length === 1;
+      mode.oninput = () => {
+        slot.mode = mode.value;
+        this.update();
+      };
       const remove = row.querySelector("button");
       remove.disabled = this.locked;
       remove.onclick = () => { slots.splice(i, 1); this.render(); };
       this.el("slots").append(row);
     }
+  }
+
+  clock(box, slot, key) {
+    // Hour and minute fields like Home Assistant's time input; 24:00 ends the day.
+    const [hours, mins, picker] = box.querySelectorAll("input");
+    const pick = box.querySelector(".pick");
+    const max = key === "end" ? 24 : 23;
+    const show = () => { [hours.value, mins.value] = slot[key].split(":"); };
+    const sync = () => {
+      for (const input of [hours, mins]) input.value = input.value.replace(/\D/g, "");
+      if (Number(hours.value) > max) hours.value = String(max);
+      if (Number(mins.value) > 59) mins.value = "59";
+      if (hours.value === "24") mins.value = "00";
+      const time = hours.value && mins.value ? hours.value.padStart(2, "0") + ":" + mins.value.padStart(2, "0") : "";
+      slot[key] = key === "end" && time === "00:00" ? "24:00" : time;
+      this.update();
+    };
+    for (const [input, limit] of [[hours, max], [mins, 59]]) {
+      input.disabled = this.locked;
+      input.oninput = () => {
+        sync();
+        if (input === hours && (hours.value.length === 2 || Number(hours.value) > 2)) mins.select();
+      };
+      input.onkeydown = event => {
+        const step = { ArrowUp: 1, ArrowDown: -1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        input.value = String((Number(input.value) + step + limit + 1) % (limit + 1)).padStart(2, "0");
+        sync();
+      };
+      input.onfocus = () => input.select();
+      input.onblur = () => {
+        if (!input.value) input.value = "00";
+        sync();
+        show();
+      };
+    }
+    pick.disabled = picker.disabled = this.locked;
+    pick.onclick = () => {
+      picker.value = slot[key] === "24:00" ? "00:00" : slot[key] || "00:00";
+      if (picker.showPicker) picker.showPicker();
+      else hours.focus();
+    };
+    picker.onchange = () => {
+      if (!picker.value) return;
+      [hours.value, mins.value] = picker.value.split(":");
+      sync();
+      show();
+    };
+    show();
   }
 
   update() {
@@ -440,13 +512,12 @@ class SolarwattScheduleCard extends HTMLElement {
       };
       this.el("week").append(button);
     }
-    this.el("midnight").hidden = !this.draft[this.day].some(slot => slot.end === "24:00");
     this.el("add").disabled = this.locked || !freeSlot(this.draft[this.day], this.profile);
     this.el("copy").disabled = this.locked || !!validate(this.draft[this.day], this.profile);
     this.el("replace").disabled = this.el("copy").disabled ||
       !this.el("copyPanel").querySelector("input:checked");
     this.el("confirm").hidden = true;
-    const failure = ["invalid", "readError", "recheck", "updateDemo", "deviceMissing"].includes(this.status);
+    const failure = ["invalid", "readError", "recheck", "updateDemo", "managerMissing", "managerUpdate", "deviceMissing"].includes(this.status);
     this.el("save").disabled = this.locked || !edited || !!problem || !!this.remote || failure;
     this.el("discard").disabled = this.busy || (!edited && !this.remote);
     this.el("reset").disabled = this.locked || DAYS.every(day => !this.draft[day].length);

@@ -197,6 +197,7 @@
     timeError: "Die Endzeit muss nach der Startzeit liegen.",
     overlap: "Zeitfenster d\xFCrfen sich nicht \xFCberschneiden.",
     conflict: "Der Portalplan hat sich ge\xE4ndert. Dein Entwurf bleibt erhalten. Pr\xFCfe die abweichenden Tage, bevor du den Portalstand \xFCbernimmst.",
+    pending: "\xC4nderung gesendet. Die Best\xE4tigung steht noch aus. Bitte pr\xFCfe sp\xE4ter den Portalstand.",
     unconfirmed: "\xDCbernahme nicht best\xE4tigt. Dein Entwurf bleibt erhalten. Bitte pr\xFCfe den Portalstand.",
     readOnly: "Dieser Zeitplan kann nur angezeigt werden.",
     clear: "Alle Zeitfenster dieser Woche l\xF6schen?",
@@ -213,7 +214,7 @@
     changed: "Ge\xE4ndert",
     demoNote: "Die Demo verwendet Beispieldaten. \xC4nderungen bleiben nur bis zum Neuladen der Seite erhalten.",
     check: "Portalstand pr\xFCfen",
-    recheck: "Der Portalstand konnte nicht gepr\xFCft werden. Der Entwurf bleibt erhalten.",
+    recheck: "Der Portalstand konnte nicht gepr\xFCft werden. Dein Entwurf bleibt erhalten. Versuche es sp\xE4ter \xFCber \u201EPortalstand pr\xFCfen\u201C erneut.",
     haDevice: "Ger\xE4t aus Home Assistant",
     localOnly: "SOLARWATT \xB7 Demo mit lokalen Testpl\xE4nen. Keine Ger\xE4testeuerung.",
     noDevices: "Keine passende Batterie, Wallbox oder Steckdose gefunden. Pr\xFCfe die Ger\xE4teauswahl im SOLARWATT Manager und lade die Liste neu.",
@@ -273,6 +274,7 @@
     timeError: "End time must be after start time.",
     overlap: "Time slots must not overlap.",
     conflict: "The portal schedule changed. Your draft is intact. Check the differing days before loading the portal version.",
+    pending: "Change sent. Confirmation is pending. Check the portal schedule again later.",
     unconfirmed: "Changes not confirmed. Your draft is intact. Check the portal schedule.",
     readOnly: "This schedule is read-only.",
     clear: "Delete all time slots for this week?",
@@ -289,7 +291,7 @@
     changed: "Changed",
     demoNote: "This demo uses sample data. Changes last until the page is reloaded.",
     check: "Check portal schedule",
-    recheck: "Could not check the portal schedule. Your draft is intact.",
+    recheck: "Could not check the portal schedule. Your draft is intact. Try \u201CCheck portal schedule\u201D again later.",
     haDevice: "Home Assistant device",
     localOnly: "SOLARWATT \xB7 Local demo schedules only. Devices are not controlled.",
     noDevices: "No matching batteries, wallboxes or smart plugs found. Check the SOLARWATT Manager device selection and refresh.",
@@ -362,7 +364,7 @@
         this.inventory = this.live || server && this.ha?.services?.solarwatt_schedule_demo?.list_schedule_devices ? [] : null;
         this.profile = profile;
         this.device = demo || server ? PROFILES[profile].id : device;
-        this.base = this.remote = this.draft = null;
+        this.base = this.remote = this.draft = this.pending = null;
         this.status = "loading";
         this.busy = false;
         this.day = "monday";
@@ -372,6 +374,7 @@
       this.start();
     }
     set hass(value) {
+      const previous = this.ha;
       this.ha = value;
       if (!this.config) return;
       const lang = language(this.config.language || value.language || navigator.language);
@@ -384,6 +387,33 @@
         return;
       }
       this.start();
+      if (this.live && this.isConnected && this.base && !this.busy && !this.remote && this.scheduleChanged(previous, value) && !this.shadowRoot.activeElement?.matches("input, select") && this.el("confirm").hidden && (this.awaitingReadback || !Object.keys(this.dirty).length)) {
+        this.load(false);
+      }
+    }
+    scheduleChanged(previous, current) {
+      if (!current.entities || !previous?.states || !current.states) return false;
+      if (this.watchedEntities !== current.entities || this.watchedDevice !== this.device) {
+        this.watchedEntities = current.entities;
+        this.watchedDevice = this.device;
+        this.scheduleEntity = Object.values(current.entities).find((entity) => entity.device_id === this.device && entity.platform === "solarwatt_manager" && entity.translation_key === "schedule_text")?.entity_id;
+      }
+      if (!this.scheduleEntity) return false;
+      const before = previous.states[this.scheduleEntity];
+      const after = current.states[this.scheduleEntity];
+      if (!after || after === before || ["unknown", "unavailable"].includes(after.state)) return false;
+      if (!after.attributes?.schedule && ["updating", "clearing", "partial", "failed", "timeout"].includes(after.attributes?.measurement)) return false;
+      return after.state !== before?.state || after.attributes?.schedule !== before?.attributes?.schedule;
+    }
+    get awaitingReadback() {
+      return !!this.pending && !Object.keys(changes(this.pending, this.draft)).length;
+    }
+    readFailure(error) {
+      if (error?.message === "invalid" || error?.translation_key === "schedule_invalid") return "invalid";
+      if (this.live && this.base && Object.keys(this.dirty).length) {
+        return error?.translation_key === "schedule_unavailable" ? "deviceMissing" : "recheck";
+      }
+      return "readError";
     }
     managerIssue() {
       if (!this.live || !this.ha?.services) return null;
@@ -413,6 +443,7 @@
       );
     }
     apply(snapshot2, status) {
+      this.pending = null;
       this.base = snapshot2;
       this.draft = structuredClone(snapshot2.days);
       this.remote = null;
@@ -421,7 +452,7 @@
     selectDevice(profile, device) {
       this.profile = profile;
       this.device = device;
-      this.base = this.remote = this.draft = null;
+      this.base = this.remote = this.draft = this.pending = null;
     }
     async load(refreshDevices = true) {
       if (this.busy) return;
@@ -459,13 +490,13 @@
         const current = await this.fetchSchedule();
         if (generation !== this.generation) return;
         if (this.base && Object.keys(this.dirty).length) {
-          this.compare(current, "ready");
+          this.compare(current, this.awaitingReadback ? "unconfirmed" : "ready");
         } else {
           this.apply(current, "ready");
         }
       } catch (error) {
         if (generation !== this.generation) return;
-        this.status = error.message === "invalid" ? "invalid" : "readError";
+        this.status = this.readFailure(error);
         const services = this.ha?.services?.solarwatt_schedule_demo;
         if (this.serverDemo && this.profile !== "battery" && services && !services.get_schedule) {
           this.status = "updateDemo";
@@ -487,7 +518,7 @@
       this.status = changed ? "conflict" : unchanged;
     }
     async save() {
-      if (this.locked || this.remote || this.problem() || !Object.keys(this.dirty).length) return;
+      if (this.locked || this.remote || this.awaitingReadback || this.problem() || !Object.keys(this.dirty).length) return;
       const generation = this.generation;
       this.busy = true;
       this.status = "saving";
@@ -500,13 +531,16 @@
         } else {
           this.compare(current);
         }
-      } catch {
+      } catch (error) {
         if (generation !== this.generation) return;
+        if (this.live && error?.translation_key === "schedule_unconfirmed") {
+          this.pending = structuredClone(this.draft);
+        }
         try {
           const current = await this.fetchSchedule();
           if (generation === this.generation) this.compare(current);
-        } catch {
-          if (generation === this.generation) this.status = "recheck";
+        } catch (readError) {
+          if (generation === this.generation) this.status = this.live ? this.readFailure(readError) : "recheck";
         }
       } finally {
         if (generation === this.generation) {
@@ -640,7 +674,7 @@
         this.remote ? t.applyRemote : t.discard,
         () => {
           if (this.status === "deviceMissing") {
-            this.base = this.remote = this.draft = null;
+            this.base = this.remote = this.draft = this.pending = null;
             this.load();
             return;
           }
@@ -712,7 +746,7 @@
           slot.mode = mode.value;
           this.update();
         };
-        const remove = row.querySelector("button");
+        const remove = row.querySelector(":scope > button");
         remove.disabled = this.locked;
         remove.onclick = () => {
           slots.splice(i, 1);
@@ -778,9 +812,11 @@
       const problem = this.problem();
       this.el("profile").disabled = this.busy || edited;
       this.el("switchHint").hidden = !edited || this.busy;
-      this.el("week").replaceChildren();
+      const week = this.el("week");
       const today = DAYS[((/* @__PURE__ */ new Date()).getDay() + 6) % 7];
       for (const day of DAYS) {
+        const existing = week.querySelector(`[data-day="${day}"]`);
+        if (existing && day !== this.day) continue;
         const button = document.createElement("button");
         button.className = day === today ? "day today" : "day";
         button.disabled = this.busy;
@@ -808,25 +844,27 @@
           this.render();
           this.el("week").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
         };
-        this.el("week").append(button);
+        if (existing) existing.replaceWith(button);
+        else week.append(button);
       }
       this.el("add").disabled = this.locked || !freeSlot(this.draft[this.day], this.profile);
       this.el("copy").disabled = this.locked || !!validate(this.draft[this.day], this.profile);
       this.el("replace").disabled = this.el("copy").disabled || !this.el("copyPanel").querySelector("input:checked");
       this.el("confirm").hidden = true;
       const failure = ["invalid", "readError", "recheck", "updateDemo", "managerMissing", "managerUpdate", "deviceMissing"].includes(this.status);
-      this.el("save").disabled = this.locked || !edited || !!problem || !!this.remote || failure;
+      const pending = this.awaitingReadback;
+      this.el("save").disabled = this.locked || !edited || !!problem || !!this.remote || pending || failure;
       this.el("discard").disabled = this.busy || !edited && !this.remote;
       this.el("reset").disabled = this.locked || DAYS.every((day) => !this.draft[day].length);
       this.el("discard").textContent = this.remote ? t.applyRemote : t.discard;
       this.el("refresh").textContent = edited ? t.check : t.refresh;
       const status = this.el("status");
-      const warn = failure || this.remote || edited && this.status === "unconfirmed";
+      const warn = failure || this.remote || edited && this.status === "unconfirmed" && !this.pending;
       status.className = !this.busy && (warn || problem) ? "error" : "muted";
-      let message = this.status;
+      let message = pending && this.status === "unconfirmed" ? "pending" : this.status;
       if (!this.busy && !warn) {
         if (!this.base.editable) message = message === "matched" ? "matchedReadOnly" : "readOnly";
-        else if (edited) message = "editing";
+        else if (edited && !pending) message = "editing";
         else if (message === "unconfirmed") message = "ready";
       }
       status.textContent = this.busy ? t[message] : problem || t[message];

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026.12.1 · 2026-12-20
+
+### 🕒 Time slots and portal confirmation
+
+- Switch days with one click even when the hour or minute field still has focus.
+- Open the start-time picker with the clock button. Only the Remove button deletes the selected slot from the draft.
+- Keep the draft visible when a portal check fails. Show pending confirmations separately and prevent duplicate submissions while waiting.
+- Recheck the selected device’s schedule when its Home Assistant schedule sensor reports a change. Leave unsent edits untouched.
+
 ## 2026.12.0 · 2026-12-20
 
 - Edit battery, wallbox and smart plug schedules from one dashboard card. Select a Home Assistant device or pin the card to one device.

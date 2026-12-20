@@ -61,7 +61,7 @@ class SolarwattScheduleCard extends HTMLElement {
       this.inventory = this.live || (server && this.ha?.services?.solarwatt_schedule_demo?.list_schedule_devices) ? [] : null;
       this.profile = profile;
       this.device = demo || server ? PROFILES[profile].id : device;
-      this.base = this.remote = this.draft = null;
+      this.base = this.remote = this.draft = this.pending = null;
       this.status = "loading";
       this.busy = false;
       this.day = "monday";
@@ -72,6 +72,7 @@ class SolarwattScheduleCard extends HTMLElement {
   }
 
   set hass(value) {
+    const previous = this.ha;
     this.ha = value;
     if (!this.config) return;
     const lang = language(this.config.language || value.language || navigator.language);
@@ -85,6 +86,41 @@ class SolarwattScheduleCard extends HTMLElement {
       return;
     }
     this.start();
+    if (this.live && this.isConnected && this.base && !this.busy && !this.remote &&
+        this.scheduleChanged(previous, value) && !this.shadowRoot.activeElement?.matches("input, select") &&
+        this.el("confirm").hidden && (this.awaitingReadback || !Object.keys(this.dirty).length)) {
+      this.load(false);
+    }
+  }
+
+  scheduleChanged(previous, current) {
+    // Use the diagnostic only as a signal. Only get_schedule supplies a complete, revisioned week.
+    if (!current.entities || !previous?.states || !current.states) return false;
+    if (this.watchedEntities !== current.entities || this.watchedDevice !== this.device) {
+      this.watchedEntities = current.entities;
+      this.watchedDevice = this.device;
+      this.scheduleEntity = Object.values(current.entities).find(entity =>
+        entity.device_id === this.device && entity.platform === "solarwatt_manager" &&
+        entity.translation_key === "schedule_text")?.entity_id;
+    }
+    if (!this.scheduleEntity) return false;
+    const before = previous.states[this.scheduleEntity];
+    const after = current.states[this.scheduleEntity];
+    if (!after || after === before || ["unknown", "unavailable"].includes(after.state)) return false;
+    if (!after.attributes?.schedule && ["updating", "clearing", "partial", "failed", "timeout"].includes(after.attributes?.measurement)) return false;
+    return after.state !== before?.state || after.attributes?.schedule !== before?.attributes?.schedule;
+  }
+
+  get awaitingReadback() {
+    return !!this.pending && !Object.keys(changes(this.pending, this.draft)).length;
+  }
+
+  readFailure(error) {
+    if (error?.message === "invalid" || error?.translation_key === "schedule_invalid") return "invalid";
+    if (this.live && this.base && Object.keys(this.dirty).length) {
+      return error?.translation_key === "schedule_unavailable" ? "deviceMissing" : "recheck";
+    }
+    return "readError";
   }
 
   managerIssue() {
@@ -110,6 +146,7 @@ class SolarwattScheduleCard extends HTMLElement {
   }
 
   apply(snapshot, status) {
+    this.pending = null;
     this.base = snapshot;
     this.draft = structuredClone(snapshot.days);
     this.remote = null;
@@ -119,7 +156,7 @@ class SolarwattScheduleCard extends HTMLElement {
   selectDevice(profile, device) {
     this.profile = profile;
     this.device = device;
-    this.base = this.remote = this.draft = null;
+    this.base = this.remote = this.draft = this.pending = null;
   }
 
   async load(refreshDevices = true) {
@@ -158,13 +195,13 @@ class SolarwattScheduleCard extends HTMLElement {
       const current = await this.fetchSchedule();
       if (generation !== this.generation) return;
       if (this.base && Object.keys(this.dirty).length) {
-        this.compare(current, "ready");
+        this.compare(current, this.awaitingReadback ? "unconfirmed" : "ready");
       } else {
         this.apply(current, "ready");
       }
     } catch (error) {
       if (generation !== this.generation) return;
-      this.status = error.message === "invalid" ? "invalid" : "readError";
+      this.status = this.readFailure(error);
       const services = this.ha?.services?.solarwatt_schedule_demo;
       if (this.serverDemo && this.profile !== "battery" && services && !services.get_schedule) {
         this.status = "updateDemo";
@@ -190,7 +227,7 @@ class SolarwattScheduleCard extends HTMLElement {
   }
 
   async save() {
-    if (this.locked || this.remote || this.problem() || !Object.keys(this.dirty).length) return;
+    if (this.locked || this.remote || this.awaitingReadback || this.problem() || !Object.keys(this.dirty).length) return;
     const generation = this.generation;
     this.busy = true;
     this.status = "saving";
@@ -203,14 +240,17 @@ class SolarwattScheduleCard extends HTMLElement {
       } else {
         this.compare(current);
       }
-    } catch {
+    } catch (error) {
       // A transport error can follow a successful PUT. Check once, never repeat the write.
       if (generation !== this.generation) return;
+      if (this.live && error?.translation_key === "schedule_unconfirmed") {
+        this.pending = structuredClone(this.draft);
+      }
       try {
         const current = await this.fetchSchedule();
         if (generation === this.generation) this.compare(current);
-      } catch {
-        if (generation === this.generation) this.status = "recheck";
+      } catch (readError) {
+        if (generation === this.generation) this.status = this.live ? this.readFailure(readError) : "recheck";
       }
     } finally {
       if (generation === this.generation) {
@@ -346,7 +386,7 @@ class SolarwattScheduleCard extends HTMLElement {
     this.el("discard").onclick = () => this.confirm(t.discardAsk,
       this.remote ? t.applyRemote : t.discard, () => {
         if (this.status === "deviceMissing") {
-          this.base = this.remote = this.draft = null;
+          this.base = this.remote = this.draft = this.pending = null;
           this.load();
           return;
         }
@@ -419,7 +459,7 @@ class SolarwattScheduleCard extends HTMLElement {
         slot.mode = mode.value;
         this.update();
       };
-      const remove = row.querySelector("button");
+      const remove = row.querySelector(":scope > button");
       remove.disabled = this.locked;
       remove.onclick = () => { slots.splice(i, 1); this.render(); };
       this.el("slots").append(row);
@@ -483,9 +523,12 @@ class SolarwattScheduleCard extends HTMLElement {
     const problem = this.problem();
     this.el("profile").disabled = this.busy || edited;
     this.el("switchHint").hidden = !edited || this.busy;
-    this.el("week").replaceChildren();
+    const week = this.el("week");
     const today = DAYS[(new Date().getDay() + 6) % 7];
     for (const day of DAYS) {
+      // A time field blurs before the next click. Keep the other days' click targets in place.
+      const existing = week.querySelector(`[data-day="${day}"]`);
+      if (existing && day !== this.day) continue;
       const button = document.createElement("button");
       button.className = day === today ? "day today" : "day";
       button.disabled = this.busy;
@@ -510,7 +553,8 @@ class SolarwattScheduleCard extends HTMLElement {
         this.render();
         this.el("week").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
       };
-      this.el("week").append(button);
+      if (existing) existing.replaceWith(button);
+      else week.append(button);
     }
     this.el("add").disabled = this.locked || !freeSlot(this.draft[this.day], this.profile);
     this.el("copy").disabled = this.locked || !!validate(this.draft[this.day], this.profile);
@@ -518,18 +562,19 @@ class SolarwattScheduleCard extends HTMLElement {
       !this.el("copyPanel").querySelector("input:checked");
     this.el("confirm").hidden = true;
     const failure = ["invalid", "readError", "recheck", "updateDemo", "managerMissing", "managerUpdate", "deviceMissing"].includes(this.status);
-    this.el("save").disabled = this.locked || !edited || !!problem || !!this.remote || failure;
+    const pending = this.awaitingReadback;
+    this.el("save").disabled = this.locked || !edited || !!problem || !!this.remote || pending || failure;
     this.el("discard").disabled = this.busy || (!edited && !this.remote);
     this.el("reset").disabled = this.locked || DAYS.every(day => !this.draft[day].length);
     this.el("discard").textContent = this.remote ? t.applyRemote : t.discard;
     this.el("refresh").textContent = edited ? t.check : t.refresh;
     const status = this.el("status");
-    const warn = failure || this.remote || (edited && this.status === "unconfirmed");
+    const warn = failure || this.remote || (edited && this.status === "unconfirmed" && !this.pending);
     status.className = !this.busy && (warn || problem) ? "error" : "muted";
-    let message = this.status;
+    let message = pending && this.status === "unconfirmed" ? "pending" : this.status;
     if (!this.busy && !warn) {
       if (!this.base.editable) message = message === "matched" ? "matchedReadOnly" : "readOnly";
-      else if (edited) message = "editing";
+      else if (edited && !pending) message = "editing";
       else if (message === "unconfirmed") message = "ready";
     }
     status.textContent = this.busy ? t[message] : problem || t[message];

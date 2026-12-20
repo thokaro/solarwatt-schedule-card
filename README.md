@@ -4,7 +4,7 @@
 
 Edit a weekly schedule for a battery, wallbox or smart plug on a Home Assistant dashboard. Select a day, adjust time slots, copy the day to other weekdays or clear the whole week. The card checks for overlaps and keeps your draft if the portal schedule changes while you edit.
 
-For real devices, configure the [SOLARWATT Manager integration](https://github.com/thokaro/solarwatt-manager-homeassistant) with portal access and schedule actions. **2026.12.1** is the first planned stable Manager version with these actions. **2026.12.1b11** also works for pre-release testing. The browser demo runs independently.
+For real devices, configure the [SOLARWATT Manager integration](https://github.com/thokaro/solarwatt-manager-homeassistant) with portal access and schedule actions. Use Manager **2026.12.1** or later. The browser demo runs independently.
 
 <img src="docs/schedule-en.png" width="600" alt="Battery schedule with morning charging and evening charge holds on weekdays. The editor shows two Monday time slots.">
 
@@ -56,7 +56,11 @@ If the save confirmation is lost, the card compares the entire week with the dra
 
 Battery slots support charging and holding the current charge. Wallboxes and plugs use `ON`. A gap in the schedule does not imply a particular device state. Split overnight periods across two days. Enter 24:00 as the end time for the end of the selected day.
 
-**Clear week** empties the draft. The card only deletes the portal schedule after you select **Save changes** and confirm the device. If a battery responds slowly, check the portal before saving again. The device's **Diagnostics → Schedule** sensor shows the last week read from the portal.
+**Clear week** empties the draft. The card sends the reset request only after you select **Save changes** and confirm the device. If confirmation is pending, use **Check portal schedule**. This only reads the schedule. If the check fails, the open card keeps your draft.
+
+When the selected device’s **Diagnostics → Schedule** sensor reports a changed week, the open card reads it again unless you are editing a new draft. If the Manager reported a pending confirmation, the card compares the result with your submitted draft and prevents resending the same draft while it is pending.
+
+**⚠️ Check the full battery schedule after resetting.** The last time slot may remain visible for over an hour. Previously cleared slots may reappear. [Discussion #25](https://github.com/thokaro/solarwatt-manager-homeassistant/discussions/25)
 
 The optional local test integration uses `demo: server`. It stores sample weeks in Home Assistant and loads the card automatically. Avoid registering another copy of the module while that integration is active.
 

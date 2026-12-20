@@ -2,7 +2,7 @@
 
 Mit der Karte bearbeitest du die Wochenpläne von Batterien, Wallboxen und Plugs direkt im Home-Assistant-Dashboard. Du kannst Zeitfenster anlegen, einen Tagesplan auf mehrere Wochentage kopieren oder die ganze Woche zurücksetzen. Die Karte prüft Überschneidungen und behält deinen Entwurf, wenn sich der Portalstand zwischenzeitlich ändert.
 
-Für echte Geräte brauchst du die [SOLARWATT-Manager-Integration](https://github.com/thokaro/solarwatt-manager-homeassistant) mit Portalzugang und Zeitplanaktionen. Die erste dafür vorgesehene stabile Version ist **2026.12.1**. Für den Test vor der Veröffentlichung funktioniert auch **2026.12.1b11**. Die Browserdemo läuft ohne Integration.
+Für echte Geräte brauchst du die [SOLARWATT-Manager-Integration](https://github.com/thokaro/solarwatt-manager-homeassistant) mit Portalzugang und Zeitplanaktionen. Verwende Manager **2026.12.1** oder neuer. Die Browserdemo läuft ohne Integration.
 
 <img src="docs/schedule-de.png" width="600" alt="Batterie mit Ladezeiten am Morgen und gehaltenem Ladezustand am Abend. Unter der Woche sind zwei Zeitfenster ausgewählt.">
 
@@ -48,6 +48,10 @@ Die Integration benötigt die Aktionen `solarwatt_manager.list_schedule_devices`
 
 Für Batterien stehen „Laden“ und „Ladezustand halten“ zur Verfügung. Wallboxen und Plugs verwenden `ON`. Außerhalb eines Zeitfensters gibt die Karte keinen Schaltzustand vor. Teile Zeiträume über Mitternacht auf zwei Tage auf. Als Endzeit steht 24:00 für das Ende des gewählten Tages.
 
-**Woche zurücksetzen** leert zuerst den Entwurf. Erst nach **Änderungen speichern** und der Bestätigung für das gewählte Gerät löscht die Karte den Portalplan. Bei einer verzögerten Batterieantwort prüfe den Portalstand, bevor du erneut speicherst. Den zurückgelesenen Plan findest du am Gerät unter **Diagnose → Zeitplan**.
+**Woche zurücksetzen** leert zuerst den Entwurf. Erst nach **Änderungen speichern** und der Bestätigung für das gewählte Gerät sendet die Karte den Löschauftrag. Wenn die Bestätigung aussteht, nutze **Portalstand prüfen**. Dabei wird nur gelesen. Schlägt die Prüfung fehl, bleibt der Entwurf in der geöffneten Karte erhalten.
+
+Ändert sich der Wochenplan unter **Diagnose → Zeitplan**, liest die geöffnete Karte den Plan des ausgewählten Geräts erneut, sofern du gerade keine neuen Änderungen bearbeitest. Hat der Manager eine ausstehende Bestätigung gemeldet, vergleicht die Karte den zurückgelesenen Plan mit dem gesendeten Entwurf. Du kannst denselben Entwurf währenddessen nicht erneut senden.
+
+**⚠️ Prüfe nach einem Reset den gesamten Batteriezeitplan.** Das letzte Zeitfenster kann länger als eine Stunde sichtbar bleiben. Bereits gelöschte Zeiten können wieder auftauchen. [Diskussion #25](https://github.com/thokaro/solarwatt-manager-homeassistant/discussions/25)
 
 Die optionale Testintegration nutzt `demo: server`. Sie speichert Testpläne lokal in Home Assistant und lädt die Karte automatisch. Binde dabei keine zweite Kopie der Karte ein.

@@ -142,7 +142,7 @@ test("weekly overview, mobile layout and copying a day without linking drafts", 
   await page.locator('input[value="saturday"]').check();
   await page.locator("#replace").click();
   await page.locator('[data-day="saturday"]').click();
-  await page.locator(".slot button").first().click();
+  await page.getByRole("button", { name: "Entfernen · 1" }).click();
   await page.locator('[data-day="monday"]').click();
   assert.equal(await page.locator(".slot").count(), 2);
   await page.locator("#save").click();
@@ -422,7 +422,7 @@ test("server demo uses only the isolated HA actions and sends the selected scena
   });
   assert.deepEqual(config, {demo:"server"});
   await page.locator("#demoScenario").selectOption("unconfirmed");
-  await page.locator(".slot button").first().click();
+  await page.getByRole("button", { name: "Entfernen · 1" }).click();
   await page.locator("#save").click();
   await page.getByText(/Übernahme nicht bestätigt/).waitFor();
   await page.locator("#demoScenario").selectOption("normal");
@@ -432,6 +432,24 @@ test("server demo uses only the isolated HA actions and sends the selected scena
   assert.ok(calls.every(call => call.domain === "solarwatt_schedule_demo" &&
     call.type === "call_service" && call.return_response && !call.target));
   assert.deepEqual(calls.map(call => call.service_data.scenario), [undefined, "unconfirmed", "normal"]);
+});
+
+test("clicking an hour selects both digits and the next day responds on the first click", async t => {
+  const page = await demo(t, 390);
+  const hour = page.locator('.slot [data-key="start"] .hh').first();
+  const wednesday = page.locator('[data-day="wednesday"]');
+  await hour.click();
+  assert.deepEqual(await hour.evaluate(el => [el.selectionStart, el.selectionEnd]), [0, 2]);
+  await page.keyboard.press("ArrowUp");
+  await wednesday.locator(".track").click();
+  assert.equal(await wednesday.getAttribute("aria-pressed"), "true");
+  await page.locator('[data-day="monday"]').click();
+  assert.equal(await hour.inputValue(), "02");
+  await hour.fill("");
+  await wednesday.locator(".track").click();
+  assert.equal(await wednesday.getAttribute("aria-pressed"), "true");
+  await page.locator('[data-day="monday"]').click();
+  assert.equal(await hour.inputValue(), "00");
 });
 
 test("time fields work like Home Assistant: hour and minute, arrows, limits and 24:00", async t => {
@@ -458,6 +476,9 @@ test("time fields work like Home Assistant: hour and minute, arrows, limits and 
   assert.equal(await page.evaluate(() => document.querySelector("solarwatt-schedule-card").draft.monday[0].start), "02:00");
   assert.match(await page.locator("#status").innerText(), /überschneiden/);
   await page.evaluate(() => { HTMLInputElement.prototype.showPicker = function () { window.picked = this.value; }; });
+  await slot.locator('[data-key="start"] .pick').click();
+  assert.equal(await page.evaluate(() => window.picked), "02:00");
+  assert.equal(await page.locator(".slot").count(), 2);
   await slot.locator('[data-key="end"] .pick').click();
   assert.equal(await page.evaluate(() => window.picked), "00:00");
   await slot.locator('[data-key="end"] .picker').evaluate(el => {
@@ -522,4 +543,87 @@ test("HA state updates do not fetch again or overwrite edits, stale device respo
     return { calls, device:card.base.device_id, count:card.draft.monday.length };
   });
   assert.deepEqual(state, { calls:["A","B"],device:"B",count:3 });
+});
+
+test("failed Wednesday recheck preserves the draft and follows only the selected schedule sensor", async t => {
+  const page = await demo(t, 390);
+  await page.evaluate(() => {
+    const card = document.querySelector("solarwatt-schedule-card");
+    const slot = { start: "00:00", end: "01:00", mode: "BATTERY_CHARGE" };
+    const days = Object.fromEntries(Object.keys(card.base.days).map(day => [day, []]));
+    days.tuesday = [slot];
+    days.wednesday = [{...slot}];
+    window.requests = [];
+    window.online = true;
+    const entity = "sensor.custom_name";
+    const ha = {
+      language: "de",
+      services: { solarwatt_manager: { list_schedule_devices: {}, get_schedule: {}, set_schedule: {} } },
+      entities: {
+        [entity]: { entity_id: entity, platform: "solarwatt_manager", device_id: "battery", translation_key: "schedule_text" },
+        "sensor.other": { entity_id: "sensor.other", platform: "solarwatt_manager", device_id: "other", translation_key: "schedule_text" },
+      },
+      states: { [entity]: {state: "A", attributes: { schedule: "A" }} },
+      callWS: async message => {
+        window.requests.push(message.service);
+        if (message.service === "list_schedule_devices") {
+          return {response: { configured: true, devices: [{id:"battery", profile:"battery", name:"Battery"}] }};
+        }
+        if (message.service === "set_schedule") {
+          window.sent = message.service_data;
+          throw { translation_domain: "solarwatt_manager", translation_key: "schedule_unconfirmed" };
+        }
+        if (!window.online) throw new Error("offline");
+        return {response: {device_id:"battery", editable:true, days, revision: JSON.stringify(days)}};
+      },
+    };
+    window.report = (name, state, attributes) => {
+      ha.states = { ...ha.states, [name]: {state, attributes} };
+      card.hass = { ...ha };
+    };
+    window.removeDay = day => { days[day] = []; };
+    card.hass = { ...ha };
+    card.setConfig({});
+  });
+  const wednesday = page.locator('[data-day="wednesday"]');
+  await wednesday.click();
+  await page.getByRole("button", { name: "Entfernen · 1" }).click();
+  await page.locator("#save").click();
+  await page.locator("#yes").click();
+  await page.getByText(/Bestätigung steht noch aus/).waitFor();
+  assert.ok(await page.locator("#save").isDisabled());
+  assert.deepEqual(await page.evaluate(() => window.sent.changes), {wednesday: []});
+  await page.evaluate(() => { window.online = false; });
+  await page.locator("#refresh").click();
+  await page.getByText(/Entwurf bleibt erhalten/).waitFor();
+  assert.match(await wednesday.innerText(), /\*/);
+  assert.ok(await page.locator("#save").isDisabled());
+  assert.equal(await page.locator('[data-day="tuesday"] .bar').count(), 1);
+  const count = await page.evaluate(() => window.requests.length);
+  await page.evaluate(() => {
+    window.online = true;
+    window.report("sensor.other", "new", {});
+    window.report("sensor.custom_name", "A", {schedule: "A", last_mismatch_seconds: 45});
+    window.report("sensor.custom_name", "Portalstand nicht lesbar", {measurement: "updating"});
+    window.report("sensor.custom_name", "unavailable", {});
+  });
+  assert.equal(await page.evaluate(() => window.requests.length), count);
+  await page.evaluate(() => {
+    window.removeDay("wednesday");
+    window.report("sensor.custom_name", "B", {schedule: "B"});
+  });
+  await page.getByText(/Portalplan entspricht deinem Entwurf/).waitFor();
+  assert.doesNotMatch(await wednesday.innerText(), /\*/);
+  await page.evaluate(() => {
+    window.removeDay("tuesday");
+    window.report("sensor.custom_name", "Kein Zeitplan", {});
+  });
+  await page.getByText("Zeitplan geladen").waitFor();
+  assert.equal(await page.locator(".bar").count(), 0);
+  await page.locator("#add").click();
+  await page.evaluate(() => window.report("sensor.custom_name", "C", {schedule:"C"}));
+  assert.equal(await page.locator(".slot").count(), 1);
+  const calls = await page.evaluate(() => window.requests);
+  assert.deepEqual(calls.slice(count), ["get_schedule", "get_schedule"]);
+  assert.equal(calls.filter(s => s === "set_schedule").length, 1);
 });

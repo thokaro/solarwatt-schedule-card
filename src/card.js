@@ -242,7 +242,8 @@ class SolarwattScheduleCard extends HTMLElement {
               <button id="cancelCopy">${t.cancel}</button></div>
           </div>
           <div id="slots"></div><p class="muted" id="midnight" hidden>${t.midnight}</p>
-          <button id="add">+ ${t.add}</button>
+          <div class="row"><button id="add">+ ${t.add}</button>
+            <button id="reset">${t.reset}</button></div>
         </section>
       </main>
       <footer>
@@ -319,6 +320,10 @@ class SolarwattScheduleCard extends HTMLElement {
       } else if (empty) {
         this.confirm(t.clear, t.clearYes, () => this.save());
       } else this.save();
+    };
+    this.el("reset").onclick = () => {
+      for (const day of DAYS) this.draft[day] = [];
+      this.render();
     };
     this.el("discard").onclick = () => this.confirm(t.discardAsk,
       this.remote ? t.applyRemote : t.discard, () => {
@@ -444,6 +449,7 @@ class SolarwattScheduleCard extends HTMLElement {
     const failure = ["invalid", "readError", "recheck", "updateDemo", "deviceMissing"].includes(this.status);
     this.el("save").disabled = this.locked || !edited || !!problem || !!this.remote || failure;
     this.el("discard").disabled = this.busy || (!edited && !this.remote);
+    this.el("reset").disabled = this.locked || DAYS.every(day => !this.draft[day].length);
     this.el("discard").textContent = this.remote ? t.applyRemote : t.discard;
     this.el("refresh").textContent = edited ? t.check : t.refresh;
     const status = this.el("status");

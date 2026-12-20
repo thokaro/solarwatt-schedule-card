@@ -1,6 +1,6 @@
 # <img src="https://raw.githubusercontent.com/thokaro/solarwatt-schedule-card/main/brand/icon.png" width="36" height="36" alt=""> SOLARWATT Schedule Card
 
-Mit der Karte bearbeitest du die Wochenpläne von Batterien, Wallboxen und Plugs direkt im Home-Assistant-Dashboard. Du kannst Zeitfenster anlegen und einen Tagesplan auf mehrere Wochentage kopieren. Die Karte prüft Überschneidungen und behält deinen Entwurf, wenn sich der Portalstand zwischenzeitlich ändert.
+Mit der Karte bearbeitest du die Wochenpläne von Batterien, Wallboxen und Plugs direkt im Home-Assistant-Dashboard. Du kannst Zeitfenster anlegen, einen Tagesplan auf mehrere Wochentage kopieren oder die ganze Woche zurücksetzen. Die Karte prüft Überschneidungen und behält deinen Entwurf, wenn sich der Portalstand zwischenzeitlich ändert.
 
 **Entwicklungsvorschau.** Die Browserdemo funktioniert eigenständig. Für echte Zeitpläne brauchst du eine Version der [SOLARWATT-Manager-Integration](https://github.com/thokaro/solarwatt-manager-homeassistant) mit den drei unten genannten Aktionen. Die Anbindung wurde mit simulierten Portalantworten getestet. Vergleiche den angezeigten Plan vor dem ersten Speichern mit dem Portal.
 

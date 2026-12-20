@@ -92,6 +92,23 @@ test("device and mode pickers reserve room for the arrow and follow the selected
   assert.ok(await picker.isDisabled());
 });
 
+test("clear week empties the whole draft and still asks before saving", async t => {
+  const page = await demo(t);
+  const reset = page.locator("#reset");
+  await reset.click();
+  assert.equal(await page.locator(".slot").count(), 0);
+  assert.equal(await page.locator(".bar").count(), 0);
+  assert.ok(await reset.isDisabled());
+  await page.getByText("Ungespeicherte Änderungen").waitFor();
+  await page.locator("#save").click();
+  await page.getByText("Alle Zeitfenster dieser Woche löschen?").waitFor();
+  await page.locator("#no").click();
+  await page.locator("#discard").click();
+  await page.locator("#yes").click();
+  assert.equal(await page.locator(".slot").count(), 2);
+  assert.ok(await reset.isEnabled());
+});
+
 test("weekly overview, mobile layout and copying a day without linking drafts", async t => {
   const page = await demo(t);
   assert.equal(await page.locator(".day").count(), 7);

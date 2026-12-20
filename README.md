@@ -2,7 +2,7 @@
 
 [Deutsche Anleitung](README.de.md) · [SOLARWATT Manager integration](https://github.com/thokaro/solarwatt-manager-homeassistant)
 
-Edit a weekly schedule for a battery, wallbox or smart plug on a Home Assistant dashboard. Select a day, adjust time slots and copy the day to other weekdays. The card checks for overlaps and keeps your draft if the portal schedule changes while you edit.
+Edit a weekly schedule for a battery, wallbox or smart plug on a Home Assistant dashboard. Select a day, adjust time slots, copy the day to other weekdays or clear the whole week. The card checks for overlaps and keeps your draft if the portal schedule changes while you edit.
 
 **Development preview.** The browser demo runs independently. Live schedules require a build of SOLARWATT Manager with the schedule actions listed below. The portal connection has been tested with simulated responses. Verify the displayed week against your portal before saving.
 

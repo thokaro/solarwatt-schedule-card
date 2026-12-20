@@ -28,6 +28,7 @@
   "replace": "Replace selected days",
   "copyHint": "This schedule replaces all time slots on the selected days.",
   "save": "Save changes",
+  "reset": "Clear week",
   "discard": "Discard",
   "refresh": "Refresh",
   "empty": "No time slots scheduled for this day.",

@@ -28,6 +28,7 @@
   "replace": "Ausgewählte Tage ersetzen",
   "copyHint": "Der Tagesplan ersetzt alle Zeitfenster der ausgewählten Tage.",
   "save": "Änderungen speichern",
+  "reset": "Woche zurücksetzen",
   "discard": "Verwerfen",
   "refresh": "Neu laden",
   "empty": "Für diesen Tag sind keine Zeitfenster geplant.",

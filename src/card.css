@@ -81,6 +81,7 @@ section,footer { margin-top:18px; padding-top:16px; border-top:1px solid var(--s
 .slot>button:enabled:hover { color:var(--sw-error); background:color-mix(in srgb,var(--sw-error) 9%,transparent) }
 #add { border-style:dashed; color:var(--sw-blue); border-color:color-mix(in srgb,var(--sw-blue) 45%,transparent) }
 #add:enabled:hover { border-style:solid }
+#reset { margin-inline-start:auto }
 label { display:grid; gap:5px; min-width:0 }
 input,select { color:var(--primary-text-color,light-dark(#202124,#eee)); width:100%; font-size:14px; background:var(--ha-card-background,var(--card-background-color,light-dark(white,#1d2022))) }
 input:enabled:hover { border-color:color-mix(in srgb,var(--sw-blue) 60%,var(--sw-border)) }

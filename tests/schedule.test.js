@@ -32,13 +32,19 @@ test("wallbox and plug use the demo actions with explicit targets and only ON", 
 });
 
 test("valid adjacent slots, including the last minute, and invalid times", () => {
-  assert.equal(validate([slot("23:59", "24:00"), slot("00:00", "23:59")]), null);
+  const lastMinute = [slot("23:59", "24:00"), slot("00:00", "23:59")];
+  assert.equal(validate(lastMinute), null);
+  assert.equal(validate([slot("23:45", "24:00"), slot("00:00", "23:45")]), null);
   assert.equal(validate([slot("05:30", "07:00"), slot("04:00", "06:00")]), "overlap");
   for (const [start, end] of [["06:00","05:00"],["12:00","12:00"],["23:00","00:00"],
     ["24:00","24:00"],["22:00","24:01"],["09:60","10:30"],["","11:00"]]) {
     assert.equal(validate([slot(start, end)]), "timeError");
   }
-  assert.deepEqual(freeSlot([slot("00:00", "15:31"), slot("15:45", "24:00")]), slot("15:31","15:45"));
+  assert.deepEqual(freeSlot([slot("00:00", "15:30"), slot("15:45", "24:00")]), slot("15:30","15:45"));
+  for (const profile of ["wallbox", "plug"]) {
+    const on = (start, end) => ({ start, end, mode: "ON" });
+    assert.deepEqual(freeSlot([on("00:00", "15:31"), on("15:45", "24:00")], profile), on("15:31","15:45"));
+  }
   assert.equal(freeSlot([slot("00:00", "24:00")]), null);
 });
 
@@ -52,6 +58,10 @@ test("incomplete or foreign responses cannot be saved as an empty week", async (
     x => x.days.tuesday = null,
     x => x.revision = "",
     x => delete x.editable,
+    x => x.automatic_days = { tuesday: [] },
+    x => x.pending = "false",
+    x => x.pending_id = "unexpected",
+    x => { x.pending = true; x.pending_id = 42; },
   ]) {
     const bad = structuredClone(valid);
     mutate(bad);
@@ -79,4 +89,39 @@ test("send only edits, including an explicit empty day, and verify the whole wee
   result.days.friday = [];
   assert.equal(verified(result, draft), false);
   await assert.rejects(request(demo.callWS, "battery", payload), /conflict/);
+});
+
+
+test("battery times keep minute precision for manual and automatic windows", async () => {
+  const valid = await request(createDemo().callWS, "one");
+  valid.days.monday = [slot("03:00", "03:05")];
+  valid.automatic_days = structuredClone(valid.days);
+  const loaded = snapshot(valid, "one");
+  assert.equal(loaded.days.monday[0].end, "03:05");
+  assert.equal(validate(loaded.days.monday), null);
+  assert.equal(validate([slot("03:05", "03:15")]), null);
+  assert.equal(validate([slot("03:00", "03:15")]), null);
+});
+
+test("only explicitly marked same-start battery overlaps are readable", async () => {
+  const valid = await request(createDemo().callWS, "one");
+  const short = slot("03:00", "03:15");
+  const long = slot("03:00", "03:45");
+  valid.days.wednesday = [long, short];
+  assert.throws(() => snapshot(valid, "one"));
+  valid.overlap_days = ["wednesday"];
+  const loaded = snapshot(valid, "one");
+  assert.deepEqual(loaded.days.wednesday, [long, short]);
+  assert.equal(validate(loaded.days.wednesday), "overlap");
+  assert.equal(freeSlot(loaded.days.wednesday), null);
+  loaded.days.wednesday.reverse();
+  assert.deepEqual(changes(valid.days, loaded.days), {});
+  for (const marker of [null, [], ["monday"], ["wednesday", "wednesday"], ["wednesday", "other"]]) {
+    assert.throws(() => snapshot({...valid, overlap_days:marker}, "one"));
+  }
+  assert.throws(() => snapshot({...valid, automatic_days:valid.days}, "one"));
+  for (const slots of [[short], [short, short], [short, {...long, mode:CHARGE}],
+    [short, {...long, start:"03:10"}], [long, short, null]]) {
+    assert.throws(() => snapshot({...valid, days:{...valid.days, wednesday:slots}}, "one"));
+  }
 });

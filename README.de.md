@@ -48,10 +48,18 @@ Die Integration benötigt die Aktionen `solarwatt_manager.list_schedule_devices`
 
 Für Batterien stehen „Laden“ und „Ladezustand halten“ zur Verfügung. Wallboxen und Plugs verwenden `ON`. Außerhalb eines Zeitfensters gibt die Karte keinen Schaltzustand vor. Teile Zeiträume über Mitternacht auf zwei Tage auf. Als Endzeit steht 24:00 für das Ende des gewählten Tages.
 
+Du kannst Batteriezeiten minutengenau eingeben. Mit den Pfeiltasten springst du im Minutenfeld zur nächsten oder vorherigen Viertelstunde. Bei Wallboxen und Plugs ändern die Pfeiltasten die Zeit um eine Minute.
+
+Unter **Überlappende Zeitfenster im Portal** siehst du Batteriezeiten mit gleichem Beginn und gleicher Betriebsart, aber unterschiedlichem Ende. Solange die Bestätigung aussteht, kannst du mit **Portalstand prüfen** die Woche erneut lesen. Sobald die Sperre aufgehoben ist, wähle den betroffenen Tag und entferne oder korrigiere den unerwünschten Eintrag. Prüfe die ganze Woche vor dem Speichern.
+
+Mit **Manager 2026.12.2** oder neuer zeigt die Karte **Automatische Zeitfenster** separat an. Diese Zeiten steuert die Optimierung. Du kannst sie hier nur ansehen. Beim Kopieren und Zurücksetzen änderst du ausschließlich deine eigenen Zeitfenster.
+
 **Woche zurücksetzen** leert zuerst den Entwurf. Erst nach **Änderungen speichern** und der Bestätigung für das gewählte Gerät sendet die Karte den Löschauftrag. Wenn die Bestätigung aussteht, nutze **Portalstand prüfen**. Dabei wird nur gelesen. Schlägt die Prüfung fehl, bleibt der Entwurf in der geöffneten Karte erhalten.
 
-Ändert sich der Wochenplan unter **Diagnose → Zeitplan**, liest die geöffnete Karte den Plan des ausgewählten Geräts erneut, sofern du gerade keine neuen Änderungen bearbeitest. Hat der Manager eine ausstehende Bestätigung gemeldet, vergleicht die Karte den zurückgelesenen Plan mit dem gesendeten Entwurf. Du kannst denselben Entwurf währenddessen nicht erneut senden.
+Ändert sich der Wochenplan unter **Diagnose → Zeitplan**, liest die geöffnete Karte den Plan des ausgewählten Geräts erneut, sofern du gerade keine neuen Änderungen bearbeitest. Ab Manager 2026.12.2 sind weitere Zeitplanänderungen für das betroffene Gerät gesperrt, solange die Bestätigung aussteht. Das gilt auch für andere Karten und Automationen. Die Karte behält deinen Entwurf und vergleicht ihn beim nächsten Abruf mit dem Portalstand. Warte auch im SOLARWATT Portal auf die Bestätigung, bevor du erneut etwas änderst.
 
-**⚠️ Prüfe nach einem Reset den gesamten Batteriezeitplan.** Das letzte Zeitfenster kann länger als eine Stunde sichtbar bleiben. Bereits gelöschte Zeiten können wieder auftauchen. [Diskussion #25](https://github.com/thokaro/solarwatt-manager-homeassistant/discussions/25)
+Bleibt die Bestätigung aus, wähle **Portalstand prüfen** und vergleiche unter **Diagnose → Zeitplan** den Portalstand mit **Zuletzt gesendeter Zeitplan**. Mit **Sperre aufheben** und der anschließenden Bestätigung beendest du die lokale Prüfung für diesen Auftrag. Die Karte liest danach die Woche erneut. Sie sendet den Entwurf nicht automatisch. **Der frühere Auftrag kann im Portal weiterhin wirksam werden.**
+
+**⚠️ Prüfe nach einem Reset den gesamten Batteriezeitplan.** In einem Test mit der Battery vision three hat Home Assistant den leeren Zeitplan erstmals **4 Stunden, 11 Minuten und 44 Sekunden** nach dem Zurücksetzen erkannt. Die Wartezeit kann variieren. Bereits gelöschte Zeiten können wieder auftauchen. [Diskussion #25](https://github.com/thokaro/solarwatt-manager-homeassistant/discussions/25)
 
 Die optionale Testintegration nutzt `demo: server`. Sie speichert Testpläne lokal in Home Assistant und lädt die Karte automatisch. Binde dabei keine zweite Kopie der Karte ein.

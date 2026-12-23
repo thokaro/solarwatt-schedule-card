@@ -14,22 +14,25 @@ export function minutes(time) {
   return Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 }
 
-export function validate(slots, profile = "battery") {
+export function validate(slots, profile = "battery", allowSameStart = false) {
   if (!Array.isArray(slots)) return "invalid";
-  let end = 0;
-  for (const slot of [...slots].sort((a, b) => minutes(a?.start) - minutes(b?.start))) {
+  let previous;
+  let overlap = false;
+  for (const slot of sorted(slots)) {
     if (!slot || !PROFILES[profile].modes.includes(slot.mode)) return "invalid";
-    const from = minutes(slot.start);
-    const to = minutes(slot.end);
-    if (!(from < to)) return "timeError";
-    if (from < end) return "overlap";
-    end = to;
+    if (!(minutes(slot.start) < minutes(slot.end))) return "timeError";
+    if (previous && minutes(slot.start) < minutes(previous.end)) {
+      if (!allowSameStart || profile !== "battery" || previous.start !== slot.start ||
+          previous.mode !== slot.mode || previous.end === slot.end) return "overlap";
+      overlap = true;
+    }
+    previous = slot;
   }
-  return null;
+  return allowSameStart && !overlap ? "invalid" : null;
 }
 
 function sorted(slots) {
-  return [...slots].sort((a, b) => minutes(a.start) - minutes(b.start));
+  return [...slots].sort((a, b) => minutes(a?.start) - minutes(b?.start) || minutes(a?.end) - minutes(b?.end));
 }
 
 export function changes(before, after) {
@@ -59,13 +62,24 @@ export function freeSlot(slots, profile = "battery") {
   return null;
 }
 
+function validWeek(days, profile, overlapDays = []) {
+  return days && Object.keys(days).length === 7 && DAYS.every(day =>
+    !validate(days[day], profile, overlapDays.includes(day)) && days[day].every(slot =>
+      Object.keys(slot).every(key => ["start", "end", "mode"].includes(key))));
+}
+
 // A partial response must never turn missing days into deletions.
 export function snapshot(response, device, profile = "battery") {
   if (response?.device_id !== device || typeof response.revision !== "string" ||
       !response.revision.trim() || typeof response.editable !== "boolean" ||
-      !response.days || Object.keys(response.days).length !== 7 ||
-      DAYS.some(day => validate(response.days[day], profile) || response.days[day].some(slot =>
-        Object.keys(slot).some(key => !["start", "end", "mode"].includes(key))))) {
+      (response.pending !== undefined && typeof response.pending !== "boolean") ||
+      (response.pending_id !== undefined &&
+        (response.pending !== true || typeof response.pending_id !== "string" || !response.pending_id.trim())) ||
+      (response.automatic_days !== undefined && !validWeek(response.automatic_days, profile)) ||
+      (response.overlap_days !== undefined && (!Array.isArray(response.overlap_days) ||
+        !response.overlap_days.length || !response.overlap_days.every(day => DAYS.includes(day)) ||
+        new Set(response.overlap_days).size !== response.overlap_days.length)) ||
+      !validWeek(response.days, profile, response.overlap_days)) {
     throw new Error("invalid");
   }
   return structuredClone(response);

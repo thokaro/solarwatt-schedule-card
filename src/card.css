@@ -154,6 +154,9 @@ select option { background:var(--card-background-color,light-dark(white,#1d2022)
 #status { margin-bottom:12px; overflow-wrap:anywhere; font-size:13px }
 .error { color:var(--sw-error) }
 #slots>p { margin:16px 0 }
+#overlap { border-inline-start:3px solid var(--warning-color,#e49a24) }
+#overlap p { white-space:pre-line }
+#overlap p,#automatic p { margin-top:5px; font-size:13px }
 #confirm .row,#diff p { margin-top:9px }
 #diff { font-size:13px }
 @container (max-width:570px) {

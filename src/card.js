@@ -31,7 +31,7 @@ class SolarwattScheduleCard extends HTMLElement {
     return this.profile === "wallbox" ? this.t.enableCharging : this.t.on;
   }
   get dirty() { return changes(this.base.days, this.draft); }
-  get locked() { return this.busy || !this.base?.editable; }
+  get locked() { return this.busy || !this.base?.editable || this.awaitingReadback; }
   el(id) { return this.shadowRoot.getElementById(id); }
   dayName(day, short = false) {
     return new Intl.DateTimeFormat(this.locale, { weekday: short ? "short" : "long" })
@@ -86,7 +86,7 @@ class SolarwattScheduleCard extends HTMLElement {
       return;
     }
     this.start();
-    if (this.live && this.isConnected && this.base && !this.busy && !this.remote &&
+    if (this.live && this.isConnected && this.base && !this.busy && (!this.remote || this.awaitingReadback) &&
         this.scheduleChanged(previous, value) && !this.shadowRoot.activeElement?.matches("input, select") &&
         this.el("confirm").hidden && (this.awaitingReadback || !Object.keys(this.dirty).length)) {
       this.load(false);
@@ -107,12 +107,15 @@ class SolarwattScheduleCard extends HTMLElement {
     const before = previous.states[this.scheduleEntity];
     const after = current.states[this.scheduleEntity];
     if (!after || after === before || ["unknown", "unavailable"].includes(after.state)) return false;
+    if (this.awaitingReadback && ["released", "timeout"].includes(after.attributes?.measurement) &&
+        after.attributes.measurement !== before?.attributes?.measurement) return true;
     if (!after.attributes?.schedule && ["updating", "clearing", "partial", "failed", "timeout"].includes(after.attributes?.measurement)) return false;
-    return after.state !== before?.state || after.attributes?.schedule !== before?.attributes?.schedule;
+    return after.state !== before?.state || after.attributes?.schedule !== before?.attributes?.schedule ||
+      after.attributes?.automatic_schedule !== before?.attributes?.automatic_schedule;
   }
 
   get awaitingReadback() {
-    return !!this.pending && !Object.keys(changes(this.pending, this.draft)).length;
+    return !!this.base?.pending || !!this.pending;
   }
 
   readFailure(error) {
@@ -215,6 +218,19 @@ class SolarwattScheduleCard extends HTMLElement {
   }
 
   compare(current, unchanged = "unconfirmed") {
+    this.base.automatic_days = current.automatic_days;
+    if (this.base.pending_id && current.pending_id !== this.base.pending_id) this.pending = null;
+    this.base.pending = current.pending;
+    this.base.pending_id = current.editable ? current.pending_id : undefined;
+    if (current.pending) {
+      this.remote = current.overlap_days || this.base.overlap_days ? current : null;
+      this.status = "pending";
+      return;
+    }
+    if (current.pending === false && this.pending) {
+      this.pending = null;
+      unchanged = "unconfirmed";
+    }
     // A write can reach the portal even if its confirmation never reached HA.
     if (!Object.keys(changes(current.days, this.draft)).length) {
       this.apply(current, "matched");
@@ -226,8 +242,38 @@ class SolarwattScheduleCard extends HTMLElement {
     this.status = changed ? "conflict" : unchanged;
   }
 
+  async releaseLock(pendingId) {
+    if (this.busy || !this.live || !pendingId || pendingId !== this.base?.pending_id) return;
+    const generation = this.generation;
+    this.busy = true;
+    this.status = "releasing";
+    this.render();
+    try {
+      await this.ha.callWS({
+        type: "call_service", domain: "solarwatt_manager", service: "release_schedule_lock",
+        target: { device_id: this.device }, service_data: { pending_id: pendingId, confirm: true },
+      });
+      if (generation !== this.generation) return;
+      this.pending = null;
+      this.base.pending = false;
+      delete this.base.pending_id;
+      const current = await this.fetchSchedule();
+      if (generation !== this.generation) return;
+      if (Object.keys(this.dirty).length) this.compare(current, "released");
+      else this.apply(current, "released");
+    } catch (error) {
+      if (generation !== this.generation) return;
+      this.status = this.base.pending ? "releaseError" : this.readFailure(error);
+    } finally {
+      if (generation === this.generation) {
+        this.busy = false;
+        this.render();
+      }
+    }
+  }
+
   async save() {
-    if (this.locked || this.remote || this.awaitingReadback || this.problem() || !Object.keys(this.dirty).length) return;
+    if (this.locked || this.remote || this.problem() || !Object.keys(this.dirty).length) return;
     const generation = this.generation;
     this.busy = true;
     this.status = "saving";
@@ -235,6 +281,7 @@ class SolarwattScheduleCard extends HTMLElement {
     try {
       const current = await this.fetchSchedule({ revision: this.base.revision, changes: this.dirty });
       if (generation !== this.generation) return;
+      if (current.pending) this.pending = true;
       if (verified(current, this.draft)) {
         this.apply(current, this.serverDemo ? "demoSaved" : this.demo ? "simulated" : "saved");
       } else {
@@ -243,8 +290,15 @@ class SolarwattScheduleCard extends HTMLElement {
     } catch (error) {
       // A transport error can follow a successful PUT. Check once, never repeat the write.
       if (generation !== this.generation) return;
+      if (this.live && error?.translation_key === "schedule_pending") {
+        this.base.pending = true;
+        this.status = "blocked";
+        return;
+      }
       if (this.live && error?.translation_key === "schedule_unconfirmed") {
-        this.pending = structuredClone(this.draft);
+        this.pending = true;
+        this.status = "pending";
+        return;
       }
       try {
         const current = await this.fetchSchedule();
@@ -285,12 +339,18 @@ class SolarwattScheduleCard extends HTMLElement {
         <small id="switchHint" hidden>${t.switchHint}</small>
       </label>
       <main ${this.base ? "" : "hidden"}>
-        <h3>${t.week}</h3>
+        <h3>${this.base?.automatic_days ? t.userWeek : t.week}</h3>
         <div class="overview"><div class="week" id="week"></div>
           <div class="axis muted"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div></div>
         <div class="row legend muted">${this.modes.map(mode =>
           `<span><i class="${mode === HOLD ? "hold" : "charge"}"></i>${this.modeName(mode)}</span>`).join("")}
           <span><i class="idle"></i>${t.idle}</span></div>
+        <aside id="overlap" class="panel" hidden>
+          <strong>${t.portalOverlap}</strong>
+        </aside>
+        <aside id="automatic" class="panel" hidden>
+          <strong>${t.automatic}</strong><p class="muted">${t.automaticHint}</p>
+        </aside>
         <section>
           <div class="row between"><h3>${this.dayName(this.day)}</h3>
             <button id="copy" aria-expanded="false">${t.copy}</button></div>
@@ -309,6 +369,7 @@ class SolarwattScheduleCard extends HTMLElement {
         <div class="row" id="actions" ${this.base ? "" : "hidden"}>
           <button id="save" class="primary">${t.save}</button>
           <button id="discard">${t.discard}</button>
+          <button id="release" hidden>${t.release}</button>
         </div>
         <div id="diff" hidden class="panel"></div>
         <div id="confirm" hidden class="panel"><p></p><div class="row">
@@ -359,6 +420,28 @@ class SolarwattScheduleCard extends HTMLElement {
       this.el("status").textContent = t[this.status];
       return;
     }
+    const portal = this.remote || this.base;
+    if (portal.overlap_days) {
+      const panel = this.el("overlap");
+      for (const day of portal.overlap_days) {
+        const line = document.createElement("p");
+        line.textContent = this.dayName(day) + " · " + portal.days[day]
+          .map(slot => this.describe([slot])).join("\n");
+        panel.append(line);
+      }
+      panel.hidden = false;
+    }
+    const automatic = this.base.automatic_days;
+    if (automatic) {
+      const panel = this.el("automatic");
+      for (const day of DAYS) {
+        if (!automatic[day].length) continue;
+        const line = document.createElement("p");
+        line.textContent = this.dayName(day) + " · " + this.describe(automatic[day]);
+        panel.append(line);
+        panel.hidden = false;
+      }
+    }
     this.renderSlots();
     this.setupCopy();
     this.el("add").onclick = () => {
@@ -379,6 +462,11 @@ class SolarwattScheduleCard extends HTMLElement {
         this.confirm(t.clear, t.clearYes, () => this.save());
       } else this.save();
     };
+    this.el("release").onclick = () => {
+      const pendingId = this.base.pending_id;
+      const name = picker.selectedOptions[0]?.textContent || t[this.profile];
+      this.confirm(t.releaseAsk, t.releaseYes, () => this.releaseLock(pendingId), name);
+    };
     this.el("reset").onclick = () => {
       for (const day of DAYS) this.draft[day] = [];
       this.render();
@@ -396,10 +484,16 @@ class SolarwattScheduleCard extends HTMLElement {
     this.update();
   }
 
-  confirm(text, action, callback) {
+  confirm(text, action, callback, deviceName) {
     const panel = this.el("confirm");
     panel.hidden = false;
-    panel.querySelector("p").textContent = text;
+    const message = panel.querySelector("p");
+    message.textContent = text;
+    if (deviceName) {
+      const title = document.createElement("strong");
+      title.textContent = deviceName;
+      message.prepend(title, document.createElement("br"));
+    }
     this.el("yes").textContent = action;
     this.el("yes").onclick = callback;
     this.el("no").onclick = () => { panel.hidden = true; };
@@ -437,7 +531,7 @@ class SolarwattScheduleCard extends HTMLElement {
   renderSlots() {
     const slots = this.draft[this.day];
     const t = this.t;
-    if (!slots.length) this.el("slots").innerHTML = `<p class="muted">${t.empty}</p>`;
+    if (!slots.length) this.el("slots").innerHTML = `<p class="muted">${this.base.automatic_days ? t.userEmpty : t.empty}</p>`;
     for (const [i, slot] of slots.entries()) {
       const row = document.createElement("div");
       row.className = "slot";
@@ -471,6 +565,8 @@ class SolarwattScheduleCard extends HTMLElement {
     const [hours, mins, picker] = box.querySelectorAll("input");
     const pick = box.querySelector(".pick");
     const max = key === "end" ? 24 : 23;
+    const minuteStep = this.profile === "battery" ? 15 : 1;
+    picker.step = "60";
     const show = () => { [hours.value, mins.value] = slot[key].split(":"); };
     const sync = () => {
       for (const input of [hours, mins]) input.value = input.value.replace(/\D/g, "");
@@ -491,7 +587,10 @@ class SolarwattScheduleCard extends HTMLElement {
         const step = { ArrowUp: 1, ArrowDown: -1 }[event.key];
         if (!step) return;
         event.preventDefault();
-        input.value = String((Number(input.value) + step + limit + 1) % (limit + 1)).padStart(2, "0");
+        const unit = input === mins ? minuteStep : 1;
+        const round = step > 0 ? Math.floor : Math.ceil;
+        const next = (round(Number(input.value) / unit) + step) * unit;
+        input.value = String((next + limit + 1) % (limit + 1)).padStart(2, "0");
         sync();
       };
       input.onfocus = () => input.select();
@@ -522,7 +621,7 @@ class SolarwattScheduleCard extends HTMLElement {
     const edited = Object.keys(dirty).length > 0;
     const problem = this.problem();
     this.el("profile").disabled = this.busy || edited;
-    this.el("switchHint").hidden = !edited || this.busy;
+    this.el("switchHint").hidden = !edited || this.busy || this.awaitingReadback;
     const week = this.el("week");
     const today = DAYS[(new Date().getDay() + 6) % 7];
     for (const day of DAYS) {
@@ -537,6 +636,7 @@ class SolarwattScheduleCard extends HTMLElement {
       button.setAttribute("aria-label", [this.dayName(day), this.describe(this.draft[day]),
         dirty[day] ? t.changed : ""].filter(Boolean).join(" · "));
       button.innerHTML = `<span>${this.dayName(day, true)}${dirty[day] ? " *" : ""}</span><span class="track"></span>`;
+      const barsByStart = this.base.overlap_days?.includes(day) ? new Map() : null;
       for (const slot of this.draft[day]) {
         const start = minutes(slot.start);
         const end = minutes(slot.end);
@@ -547,6 +647,17 @@ class SolarwattScheduleCard extends HTMLElement {
         bar.style.width = (end - start) / 14.4 + "%";
         bar.title = this.describe([slot]);
         button.lastElementChild.append(bar);
+        if (barsByStart) {
+          if (!barsByStart.has(start)) barsByStart.set(start, []);
+          barsByStart.get(start).push(bar);
+        }
+      }
+      for (const bars of barsByStart?.values() || []) {
+        if (bars.length < 2) continue;
+        bars.forEach((bar, i) => {
+          bar.style.top = i * 100 / bars.length + "%";
+          bar.style.height = 100 / bars.length + "%";
+        });
       }
       button.onclick = () => {
         this.day = day;
@@ -561,26 +672,30 @@ class SolarwattScheduleCard extends HTMLElement {
     this.el("replace").disabled = this.el("copy").disabled ||
       !this.el("copyPanel").querySelector("input:checked");
     this.el("confirm").hidden = true;
-    const failure = ["invalid", "readError", "recheck", "updateDemo", "managerMissing", "managerUpdate", "deviceMissing"].includes(this.status);
+    const failure = ["invalid", "readError", "releaseError", "recheck", "updateDemo", "managerMissing", "managerUpdate", "deviceMissing"].includes(this.status);
     const pending = this.awaitingReadback;
-    this.el("save").disabled = this.locked || !edited || !!problem || !!this.remote || pending || failure;
+    this.el("release").hidden = this.busy || failure || !this.live || !this.base.editable ||
+      !this.base.pending_id || !this.ha.services?.solarwatt_manager?.release_schedule_lock;
+    this.el("save").disabled = this.locked || !edited || !!problem || !!this.remote || failure;
     this.el("discard").disabled = this.busy || (!edited && !this.remote);
     this.el("reset").disabled = this.locked || DAYS.every(day => !this.draft[day].length);
     this.el("discard").textContent = this.remote ? t.applyRemote : t.discard;
-    this.el("refresh").textContent = edited ? t.check : t.refresh;
+    this.el("refresh").textContent = edited || pending ? t.check : t.refresh;
     const status = this.el("status");
-    const warn = failure || this.remote || (edited && this.status === "unconfirmed" && !this.pending);
-    status.className = !this.busy && (warn || problem) ? "error" : "muted";
-    let message = pending && this.status === "unconfirmed" ? "pending" : this.status;
+    const warn = failure || (this.remote && !pending) || (edited && this.status === "unconfirmed" && !this.pending);
+    status.className = !this.busy && (warn || (!pending && problem)) ? "error" : "muted";
+    let message = this.status;
     if (!this.busy && !warn) {
-      if (!this.base.editable) message = message === "matched" ? "matchedReadOnly" : "readOnly";
-      else if (edited && !pending) message = "editing";
+      if (pending) message = this.pending ? "pending" : this.status === "blocked" ? "blocked" : "devicePending";
+      else if (!this.base.editable) message = message === "matched" ? "matchedReadOnly" : "readOnly";
+      else if (edited && message !== "released") message = "editing";
       else if (message === "unconfirmed") message = "ready";
     }
-    status.textContent = this.busy ? t[message] : problem || t[message];
+    status.textContent = this.busy || pending || failure ? t[message] : problem || t[message];
+    if (this.status === "released") this.status = "ready";
     const diff = this.el("diff");
-    diff.hidden = !this.remote;
-    if (this.remote) {
+    diff.hidden = !this.remote || pending;
+    if (this.remote && !pending) {
       diff.replaceChildren();
       for (const day of Object.keys(changes(this.remote.days, this.draft))) {
         const line = document.createElement("p");

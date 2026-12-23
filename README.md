@@ -56,11 +56,19 @@ If the save confirmation is lost, the card compares the entire week with the dra
 
 Battery slots support charging and holding the current charge. Wallboxes and plugs use `ON`. A gap in the schedule does not imply a particular device state. Split overnight periods across two days. Enter 24:00 as the end time for the end of the selected day.
 
+Type any minute for battery schedules. The minute arrow keys jump to the next or previous quarter hour. Wallboxes and plugs keep one-minute steps.
+
+**Overlapping time slots in the portal** lists battery slots with the same start and mode but different end times. While confirmation is pending, check the portal schedule without sending another change. Once unlocked, select the affected day and remove or adjust the unwanted slot. Check the entire week before saving.
+
+With **Manager 2026.12.2** or later, **Automatic time slots** shows times controlled by optimization. They are read-only and separate from your own week. Copying a day or clearing the week only affects your slots.
+
 **Clear week** empties the draft. The card sends the reset request only after you select **Save changes** and confirm the device. If confirmation is pending, use **Check portal schedule**. This only reads the schedule. If the check fails, the open card keeps your draft.
 
-When the selected device’s **Diagnostics → Schedule** sensor reports a changed week, the open card reads it again unless you are editing a new draft. If the Manager reported a pending confirmation, the card compares the result with your submitted draft and prevents resending the same draft while it is pending.
+When the selected device’s **Diagnostics → Schedule** sensor reports a changed week, the open card reads it again unless you are editing a new draft. From Manager 2026.12.2, a pending write blocks further edits to that device, including from another dashboard or automation. The card keeps your draft and compares it with the next portal reading. Wait for the Manager to confirm before making other changes in the portal. See [how confirmation works](https://github.com/thokaro/solarwatt-manager-homeassistant/blob/main/docs/schedules.md#check-a-delayed-battery-update).
 
-**⚠️ Check the full battery schedule after resetting.** The last time slot may remain visible for over an hour. Previously cleared slots may reappear. [Discussion #25](https://github.com/thokaro/solarwatt-manager-homeassistant/discussions/25)
+If confirmation is delayed, select **Check portal schedule** and compare the result with **Last schedule sent** under **Diagnostics → Schedule**. With Manager 2026.12.2, **Release lock** asks for confirmation before ending the local check for that specific change. The card reads the week again and keeps any differing draft without resending it. **The portal may still apply the earlier change.**
+
+**⚠️ Check the full battery schedule after resetting.** In one Battery vision three test, Home Assistant first saw an empty user schedule **4 hours, 11 minutes and 44 seconds** after the reset. This delay can vary. Previously cleared slots may reappear. [Discussion #25](https://github.com/thokaro/solarwatt-manager-homeassistant/discussions/25)
 
 The optional local test integration uses `demo: server`. It stores sample weeks in Home Assistant and loads the card automatically. Avoid registering another copy of the module while that integration is active.
 

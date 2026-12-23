@@ -464,7 +464,9 @@ test("time fields work like Home Assistant: hour and minute, arrows, limits and 
   await page.keyboard.type("x45");
   assert.equal(await time(slot, "start").value(), "07:45");
   await page.keyboard.press("ArrowUp");
-  assert.equal(await minutes.inputValue(), "46");
+  assert.equal(await minutes.inputValue(), "00");
+  await minutes.press("ArrowDown");
+  assert.equal(await minutes.inputValue(), "45");
   await hours.fill("31");
   assert.equal(await hours.inputValue(), "23");
   await hours.fill("02");
@@ -491,7 +493,7 @@ test("time fields work like Home Assistant: hour and minute, arrows, limits and 
 test("overlap, midnight, simulated failure and portal conflict preserve user input", async t => {
   const page = await demo(t);
   const end = time(page.locator(".slot").first(), "end");
-  await end.fill("05:01");
+  await end.fill("05:15");
   assert.equal(await page.locator("#save").isDisabled(), true);
   assert.match(await page.locator("#status").innerText(), /überschneiden/);
   await end.fill("04:45");
@@ -590,7 +592,7 @@ test("failed Wednesday recheck preserves the draft and follows only the selected
   await page.getByRole("button", { name: "Entfernen · 1" }).click();
   await page.locator("#save").click();
   await page.locator("#yes").click();
-  await page.getByText(/Bestätigung steht noch aus/).waitFor();
+  await page.getByText(/Bestätigung des Managers steht noch aus/).waitFor();
   assert.ok(await page.locator("#save").isDisabled());
   assert.deepEqual(await page.evaluate(() => window.sent.changes), {wednesday: []});
   await page.evaluate(() => { window.online = false; });
@@ -626,4 +628,268 @@ test("failed Wednesday recheck preserves the draft and follows only the selected
   const calls = await page.evaluate(() => window.requests);
   assert.deepEqual(calls.slice(count), ["get_schedule", "get_schedule"]);
   assert.equal(calls.filter(s => s === "set_schedule").length, 1);
+});
+
+test("automatic slots stay separate during a delayed reset and a second card sees the device guard", async t => {
+  const page = await demo(t, 360);
+  await page.evaluate(() => {
+    const card = document.querySelector("solarwatt-schedule-card");
+    card.id = "firstCard";
+    const days = Object.fromEntries(Object.keys(card.base.days).map(day => [day, []]));
+    const slot = { start: "00:00", end: "01:00", mode: "BATTERY_CHARGE" };
+    const automatic_days = { ...days, monday: [slot], sunday: [slot] };
+    days.monday = [slot];
+    window.calls = [];
+    let pending = false;
+    window.complete = () => { days.monday = []; pending = false; };
+    const hass = {
+      language: "de",
+      callWS: async message => {
+        window.calls.push(message);
+        if (message.service === "set_schedule") pending = true;
+        return {response: {device_id: "battery", editable: true, days, automatic_days,
+          confirmed: false, pending, revision: days.monday.length ? "1" : "2"}};
+      },
+    };
+    card.hass = hass;
+    card.setConfig({device_id:"battery"});
+    window.openSecond = () => {
+      const second = document.createElement("solarwatt-schedule-card");
+      second.id = "secondCard";
+      second.hass = hass;
+      second.setConfig({device_id:"battery"});
+      document.body.append(second);
+    };
+  });
+  const first = page.locator("#firstCard");
+  const auto = first.locator("#automatic");
+  assert.match(await auto.innerText(), /Sonntag · 00:00–01:00 Laden/);
+  assert.equal(await first.locator(".slot").count(), 1);
+  assert.equal(await first.locator('[data-day="sunday"] .bar').count(), 0);
+  await first.locator("#reset").click();
+  assert.ok(await auto.isVisible());
+  await first.locator("#save").click();
+  assert.match(await first.locator("#confirm").innerText(), /Automatische Zeitfenster bleiben erhalten/);
+  await first.locator("#yes").click();
+  await first.getByText(/Bestätigung des Managers steht noch aus/).waitFor();
+  assert.ok(await first.locator("#add").isDisabled());
+  assert.ok(await first.locator("#save").isDisabled());
+  assert.equal(await first.locator(".bar").count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.calls.map(m => m.service)), ["get_schedule", "set_schedule"]);
+  assert.deepEqual(await page.evaluate(() => window.calls[1].service_data), {revision:"1", changes:{monday:[]}});
+  await page.evaluate(() => window.openSecond());
+  const second = page.locator("#secondCard");
+  await second.getByText(/Bestätigung einer früheren Änderung/).waitFor();
+  assert.ok(await second.locator("#reset").isDisabled());
+  assert.equal(await second.locator(".bar").count(), 1);
+  await page.evaluate(() => window.complete());
+  await first.locator("#refresh").click();
+  await first.getByText(/Portalplan entspricht deinem Entwurf/).waitFor();
+  assert.ok(await first.locator("#add").isEnabled());
+  assert.ok(await first.locator("#reset").isDisabled());
+  assert.match(await first.locator("#slots").innerText(), /keine eigenen Zeitfenster/);
+  assert.ok(await auto.isVisible());
+  await second.locator("#refresh").click();
+  assert.ok(await second.locator("#add").isEnabled());
+  assert.equal(await second.locator(".bar").count(), 0);
+  assert.equal(await page.evaluate(() => window.calls.filter(m => m.service === "set_schedule").length), 1);
+});
+
+test("an intervening automation blocks the write without claiming the draft was sent", async t => {
+  const page = await demo(t);
+  await page.evaluate(() => {
+    const card = document.querySelector("solarwatt-schedule-card");
+    const days = Object.fromEntries(Object.keys(card.base.days).map(day => [day, []]));
+    card.hass = {
+      language: "de",
+      callWS: async message => {
+        if (message.service === "set_schedule") throw {translation_key:"schedule_pending"};
+        return {response:{device_id:"battery", editable:true, days, pending:false, revision:"1"}};
+      },
+    };
+    card.setConfig({device_id:"battery"});
+  });
+  await page.locator("#add").click();
+  await page.locator("#save").click();
+  await page.locator("#yes").click();
+  await page.getByText(/Bestätigung einer früheren Änderung/).waitFor();
+  assert.ok(await page.locator("#save").isDisabled());
+  assert.doesNotMatch(await page.locator("#status").innerText(), /Änderung gesendet/);
+  assert.match(await page.locator("#status").innerText(), /Entwurf wurde nicht gesendet/);
+  await page.locator("#refresh").click();
+  assert.equal(await page.locator(".slot").count(), 1);
+  assert.ok(await page.locator("#save").isEnabled());
+});
+
+test("battery times accept manual minutes and keep quarter-hour keyboard shortcuts", async t => {
+  const page = await demo(t, 360);
+  const slot = page.locator(".slot").first();
+  const end = time(slot, "end");
+  const minutes = slot.locator('[data-key="end"] .mm');
+  const picker = slot.locator('[data-key="end"] .picker');
+  assert.equal(await picker.getAttribute("step"), "60");
+  await time(slot, "start").fill("03:00");
+  await end.fill("03:05");
+  assert.equal(await end.value(), "03:05");
+  assert.ok(await page.locator("#save").isEnabled());
+  await minutes.press("ArrowUp");
+  assert.equal(await end.value(), "03:15");
+  assert.ok(await page.locator("#save").isEnabled());
+  await picker.evaluate(el => {
+    el.value = "03:08";
+    el.dispatchEvent(new Event("change"));
+  });
+  assert.equal(await end.value(), "03:08");
+  assert.ok(await page.locator("#save").isEnabled());
+  await page.locator("#discard").click();
+  await page.locator("#yes").click();
+  for (const profile of ["plug", "wallbox"]) {
+    await page.locator("#profile").selectOption(profile);
+    await page.locator("#add:enabled").waitFor();
+    assert.equal(await picker.getAttribute("step"), "60");
+    await end.fill("08:05");
+    await minutes.press("ArrowUp");
+    assert.equal(await end.value(), "08:06");
+    assert.ok(await page.locator("#save").isEnabled());
+    await page.locator("#discard").click();
+    await page.locator("#yes").click();
+  }
+});
+
+test("releasing an observed lock requires confirmation, preserves the draft and never resends", async t => {
+  const page = await demo(t, 360);
+  await page.evaluate(() => {
+    const card = document.querySelector("solarwatt-schedule-card");
+    const days = Object.fromEntries(Object.keys(card.base.days).map(day => [day, []]));
+    window.calls = [];
+    let lock;
+    card.hass = {
+      language: "de",
+      services: { solarwatt_manager: {
+        list_schedule_devices: {}, get_schedule: {}, set_schedule: {}, release_schedule_lock: {},
+      } },
+      callWS: async message => {
+        window.calls.push(message);
+        if (message.service === "list_schedule_devices") {
+          return {response:{configured:true, devices:[{id:"bat", name:"Akku", profile:"battery"}]}};
+        }
+        if (message.service === "set_schedule") lock = "first";
+        if (message.service === "release_schedule_lock") {
+          if (lock === "first") {
+            lock = "second";
+            throw {translation_key:"schedule_pending_changed"};
+          }
+          lock = undefined;
+          return {};
+        }
+        return {response:{device_id:"bat", editable:true, days, pending:!!lock, pending_id:lock, revision:"1"}};
+      },
+    };
+    card.setConfig({});
+  });
+  const button = id => page.locator("#" + id);
+  assert.ok(await button("release").isHidden());
+  await button("add").click();
+  await button("save").click();
+  await button("yes").click();
+  assert.ok(await button("switchHint").isHidden());
+  assert.ok(await button("save").isDisabled());
+  await button("release").click();
+  assert.match(await button("confirm").innerText(), /später noch wirksam.*nichts gesendet oder storniert/);
+  assert.match(await button("confirm").locator("strong").innerText(), /Akku/);
+  await button("no").click();
+  assert.equal(await page.evaluate(() => window.calls.some(c => c.service === "release_schedule_lock")), false);
+  await button("release").click();
+  await button("yes").click();
+  await page.getByText(/Freigabe nicht bestätigt/).waitFor();
+  assert.ok(await button("release").isHidden());
+  assert.ok(await button("save").isDisabled());
+  await button("refresh").click();
+  await page.getByText(/Bestätigung einer früheren Änderung/).waitFor();
+  await button("release").click();
+  await button("yes").click();
+  await page.getByText(/Lokale Sperre aufgehoben/).waitFor();
+  assert.ok(await button("release").isHidden());
+  assert.ok(await button("save").isEnabled());
+  assert.equal(await page.locator(".slot").count(), 1);
+  const calls = await page.evaluate(() => window.calls);
+  assert.equal(calls.filter(c => c.service === "set_schedule").length, 1);
+  const releases = calls.filter(c => c.service === "release_schedule_lock");
+  assert.deepEqual(releases.map(c => c.service_data), [
+    {pending_id:"first", confirm:true}, {pending_id:"second", confirm:true},
+  ]);
+  assert.ok(releases.every(c => c.target.device_id === "bat" && c.domain === "solarwatt_manager"));
+  assert.equal(calls.at(-1).service, "get_schedule");
+});
+
+async function batteryOverlap(page, duringSave) {
+  await page.evaluate(duringSave => {
+    const card = document.querySelector("solarwatt-schedule-card");
+    const days = Object.fromEntries(Object.keys(card.base.days).map(day => [day, []]));
+    const hold = end => ({ start:"03:00", end, mode:"BATTERY_HOLD_CURRENT_SOC" });
+    const overlap = [hold("03:15"), hold("03:45")];
+    days.wednesday = duringSave ? [hold("03:05")] : overlap;
+    window.writes = [];
+    let pending = false;
+    window.complete = () => {
+      pending = false;
+      days.wednesday = [hold("03:45")];
+    };
+    card.hass = {
+      language:"de",
+      callWS: async message => {
+        if (message.service === "set_schedule") {
+          window.writes.push(message.service_data);
+          pending = duringSave;
+          days.wednesday = pending ? overlap : message.service_data.changes.wednesday;
+        }
+        return {response:{
+          device_id:"bat", editable:true, revision:String(1 + window.writes.length), days,
+          pending, confirmed:!pending, overlap_days:days.wednesday.length > 1 ? ["wednesday"] : undefined,
+        }};
+      },
+    };
+    card.setConfig({device_id:"bat"});
+  }, duringSave);
+  await page.locator("[data-day=wednesday]").click();
+}
+
+test("a user can repair a portal overlap without resending the shorter slot", async t => {
+  const page = await demo(t, 360);
+  await batteryOverlap(page, false);
+  assert.match(await page.locator("#overlap").innerText(), /Mittwoch.*03:00–03:15.*03:00–03:45/s);
+  const bars = page.locator("[data-day=wednesday] .bar");
+  const short = await bars.first().boundingBox();
+  const long = await bars.last().boundingBox();
+  assert.ok(short.y + short.height <= long.y && short.width < long.width);
+  assert.equal(await page.locator(".slot").count(), 2);
+  assert.ok(await page.locator("#save").isDisabled());
+  assert.ok(await page.locator("#copy").isDisabled());
+  await page.getByRole("button", {name:"Entfernen · 1"}).click();
+  await page.locator("#save").click();
+  assert.deepEqual(await page.evaluate(() => window.writes), []);
+  await page.locator("#yes").click();
+  await page.locator("#overlap").waitFor({state:"hidden"});
+  assert.deepEqual(await page.evaluate(() => window.writes), [
+    {revision:"1", changes:{wednesday:[{start:"03:00", end:"03:45", mode:"BATTERY_HOLD_CURRENT_SOC"}]}},
+  ]);
+});
+
+test("pending readback shows both portal slots until only the requested window remains", async t => {
+  const page = await demo(t, 360);
+  await batteryOverlap(page, true);
+  const end = time(page.locator(".slot").first(), "end");
+  await end.fill("03:45");
+  await page.locator("#save").click();
+  await page.locator("#yes").click();
+  assert.match(await page.locator("#overlap").innerText(), /Mittwoch.*03:00–03:15.*03:00–03:45/s);
+  assert.equal(await page.locator(".slot").count(), 1);
+  assert.equal(await end.value(), "03:45");
+  assert.ok(await page.locator("#save").isDisabled());
+  assert.match(await page.locator("#status").innerText(), /Bestätigung des Managers steht noch aus/);
+  await page.evaluate(() => window.complete());
+  await page.locator("#refresh").click();
+  await page.getByText(/Portalplan entspricht deinem Entwurf/).waitFor();
+  assert.ok(await page.locator("#overlap").isHidden());
+  assert.equal(await page.evaluate(() => window.writes.length), 1);
 });

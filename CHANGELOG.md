@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026.12.2 · 2026-12-23
+
+### 🔄 Waiting for the Manager
+
+- Accept minute-precise battery times and use quarter-hour shortcuts on the minute arrow keys.
+- Show overlapping battery slots reported by the Manager alongside a pending draft. Require a conflict-free week before saving.
+- Let users release a specific pending check after a warning. Read the portal again and preserve any differing draft without automatically saving it.
+- Show pending confirmation across dashboards with Manager 2026.12.2. Keep the draft and allow manual checks without sending another change.
+- Show optimization-controlled slots in a separate read-only section. Only user slots can be edited, copied or cleared.
+
 ## 2026.12.1 · 2026-12-20
 
 ### 🕒 Time slots and portal confirmation
